@@ -1,11 +1,18 @@
 from pathlib import Path
 import re
 import duckdb
-import numpy as np
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
+
+from src.scorecard import evaluate_scorecard_metrics
+from src.simulator import (
+    find_optimal_cutoff,
+    load_portfolio_economics,
+    simulate_policy,
+    summarize_deciles,
+)
 
 DB_PATH = Path("data/processed/credit_risk.duckdb")
 
@@ -242,28 +249,35 @@ def load_roll_rates() -> pd.DataFrame:
 
 
 @st.cache_data(ttl=600)
-def load_test_portfolio() -> pd.DataFrame:
+def get_cached_test_portfolio() -> pd.DataFrame:
+    return load_portfolio_economics(split="test")
+
+
+@st.cache_data(ttl=600)
+def load_scorecard_features() -> pd.DataFrame:
     query = """
     SELECT
-        sk_id_curr,
-        target,
-        amt_credit,
-        amt_annuity,
-        credit_to_income,
-        pd_hat,
-        credit_score,
-        risk_decile,
-        decile_num,
-        est_term_months,
-        ead,
-        lgd,
-        expected_loss,
-        breakeven_apr
-    FROM mart_portfolio_economics
-    WHERE split = 'test';
+        feature,
+        iv,
+        bins,
+        selected,
+        min_iv,
+        coefficient
+    FROM mart_scorecard_features
+    ORDER BY iv DESC;
     """
     with duckdb.connect(str(DB_PATH), read_only=True) as conn:
+        tables = {
+            row[0]
+            for row in conn.execute("SELECT table_name FROM duckdb_tables();").fetchall()
+        }
+        if "mart_scorecard_features" not in tables:
+            return pd.DataFrame()
         return conn.execute(query).df()
+
+
+def set_cutoff_state(target_cutoff: int) -> None:
+    st.session_state["min_score_cutoff"] = int(target_cutoff)
 
 
 def main() -> None:
@@ -280,7 +294,11 @@ def main() -> None:
 
     df_vintage = load_vintage_data()
     df_roll = load_roll_rates()
-    df_test = load_test_portfolio()
+    df_test = get_cached_test_portfolio()
+    df_features = load_scorecard_features()
+
+    if "min_score_cutoff" not in st.session_state:
+        st.session_state["min_score_cutoff"] = 560
 
     # Sidebar policy simulator controls
     st.sidebar.header("Underwriting & Pricing Policy")
@@ -288,8 +306,8 @@ def main() -> None:
         "Minimum Credit Score Cutoff",
         min_value=int(df_test["credit_score"].min()),
         max_value=int(df_test["credit_score"].max()),
-        value=560,
         step=5,
+        key="min_score_cutoff",
     )
     pricing_mode = st.sidebar.radio(
         "Pricing Strategy",
@@ -307,44 +325,43 @@ def main() -> None:
     cost_of_funds_pct = st.sidebar.slider("Cost of Funds (%)", min_value=4.0, max_value=25.0, value=8.0, step=0.5)
     opex_pct = st.sidebar.slider("Operating Expense (%)", min_value=1.0, max_value=10.0, value=3.0, step=0.5)
 
-    # Compute dynamic portfolio simulation on out-of-sample test set
-    sim = df_test.copy()
-    sim["approved"] = sim["credit_score"] >= min_score_cutoff
-
-    term_years = sim["est_term_months"] / 12.0
-    avg_bal_factor = (sim["est_term_months"] + 1.0) / (2.0 * sim["est_term_months"])
-    annual_el_rate = (sim["expected_loss"] / sim["amt_credit"]) / (term_years * avg_bal_factor)
-
-    sim["sim_breakeven_apr"] = annual_el_rate + (cost_of_funds_pct / 100.0) + (opex_pct / 100.0)
-
-    if pricing_mode == "Flat Market APR":
-        sim["offered_apr"] = base_apr_pct / 100.0
-    else:
-        sim["offered_apr"] = np.maximum(
-            base_apr_pct / 100.0,
-            sim["sim_breakeven_apr"] + (target_margin_pct / 100.0),
-        )
-
-    gross_interest = sim["amt_credit"] * sim["offered_apr"] * term_years * avg_bal_factor
-    funding_opex_cost = (
-        sim["amt_credit"] * ((cost_of_funds_pct + opex_pct) / 100.0) * term_years * avg_bal_factor
+    # Delegate policy simulation and optimal cutoff calculation to src/simulator.py
+    sim, kpis = simulate_policy(
+        df=df_test,
+        min_score_cutoff=min_score_cutoff,
+        pricing_mode=pricing_mode,
+        base_apr=base_apr_pct / 100.0,
+        target_margin=target_margin_pct / 100.0,
+        cost_of_funds=cost_of_funds_pct / 100.0,
+        opex_rate=opex_pct / 100.0,
     )
-    sim["sim_net_profit"] = gross_interest - funding_opex_cost - sim["expected_loss"]
+    optimal_cutoff, _ = find_optimal_cutoff(
+        df=df_test,
+        pricing_mode=pricing_mode,
+        base_apr=base_apr_pct / 100.0,
+        target_margin=target_margin_pct / 100.0,
+        cost_of_funds=cost_of_funds_pct / 100.0,
+        opex_rate=opex_pct / 100.0,
+    )
 
-    approved_df = sim[sim["approved"]]
-    approval_rate = 100.0 * len(approved_df) / len(sim)
-    approved_volume_m = approved_df["amt_credit"].sum() / 1e6
-    approved_el_m = approved_df["expected_loss"].sum() / 1e6
-    approved_profit_m = approved_df["sim_net_profit"].sum() / 1e6
-    realized_default_rate = 100.0 * approved_df["target"].mean() if len(approved_df) > 0 else 0.0
+    st.sidebar.caption(f"Profit-maximizing cutoff for active settings: {optimal_cutoff}")
+    st.sidebar.button(
+        f"Apply Optimal Cutoff ({optimal_cutoff})",
+        on_click=set_cutoff_state,
+        args=(optimal_cutoff,),
+    )
 
     # Top executive KPI strip
     k1, k2, k3, k4, k5 = st.columns(5, gap="medium")
-    k1.metric("Approval Rate (Test)", f"{approval_rate:.1f}%", f"{len(approved_df):,} loans")
-    k2.metric("Originated Volume", f"${approved_volume_m:,.1f}M")
-    k3.metric("Portfolio Default Rate", f"{realized_default_rate:.2f}%", f"vs {100.0 * sim['target'].mean():.2f}% all")
-    k4.metric("Expected Loss (EL)", f"${approved_el_m:,.1f}M")
-    k5.metric("Expected Net Profit", f"${approved_profit_m:,.1f}M")
+    k1.metric("Approval Rate (Test)", f"{kpis['approval_rate_pct']:.1f}%", f"{kpis['approved_loans']:,} loans")
+    k2.metric("Originated Volume", f"${kpis['approved_volume_m']:,.1f}M")
+    k3.metric(
+        "Portfolio Default Rate",
+        f"{kpis['realized_default_rate_pct']:.2f}%",
+        f"vs {kpis['baseline_default_rate_pct']:.2f}% all",
+    )
+    k4.metric("Expected Loss (EL)", f"${kpis['expected_loss_m']:,.1f}M")
+    k5.metric("Expected Net Profit", f"${kpis['expected_net_profit_m']:,.1f}M")
 
     tab1, tab2, tab3 = st.tabs([
         "1. Vintage & Roll-Rate Dynamics",
@@ -421,12 +438,23 @@ def main() -> None:
             st.plotly_chart(fig_roll, use_container_width=True)
 
     with tab2:
-        st.subheader("Out-of-Sample WoE Scorecard Calibration (Test Split: 55,644 Borrowers)")
-        m1, m2, m3, m4 = st.columns(4)
-        m1.metric("Test ROC-AUC", "0.7322")
-        m2.metric("Test Gini Coefficient", "0.4644")
-        m3.metric("Test KS Statistic", "0.3430")
-        m4.metric("Selected WoE Features", "13 (IV >= 0.02)")
+        st.subheader(f"Out-of-Sample WoE Scorecard Calibration (Test Split: {len(df_test):,} Borrowers)")
+        scorecard_metrics = evaluate_scorecard_metrics(
+            df_test["target"].to_numpy(),
+            df_test["pd_hat"].to_numpy(),
+        )
+        if not df_features.empty:
+            selected_count = int(df_features["selected"].sum())
+            min_iv_threshold = float(df_features["min_iv"].iloc[0])
+            selected_features_display = f"{selected_count} (IV >= {min_iv_threshold:.2f})"
+        else:
+            selected_features_display = "Run src.scorecard"
+
+        m1, m2, m3, m4 = st.columns(4, gap="medium")
+        m1.metric("Test ROC-AUC", f"{scorecard_metrics['roc_auc']:.4f}")
+        m2.metric("Test Gini Coefficient", f"{scorecard_metrics['gini']:.4f}")
+        m3.metric("Test KS Statistic", f"{scorecard_metrics['ks']:.4f}")
+        m4.metric("Selected WoE Features", selected_features_display)
 
         cal_df = (
             df_test.groupby(["decile_num", "risk_decile"], as_index=False)
@@ -500,20 +528,7 @@ def main() -> None:
 
     with tab3:
         st.subheader("Decile-Level Unit Economics under Active Policy")
-        decile_econ = (
-            sim.groupby(["decile_num", "risk_decile"], as_index=False)
-            .agg(
-                borrowers=("sk_id_curr", "count"),
-                approved_pct=("approved", lambda s: round(100.0 * s.mean(), 1)),
-                avg_score=("credit_score", lambda s: round(s.mean(), 0)),
-                avg_pd_pct=("pd_hat", lambda s: round(100.0 * s.mean(), 2)),
-                avg_breakeven_apr=("sim_breakeven_apr", lambda s: round(100.0 * s.mean(), 1)),
-                avg_offered_apr=("offered_apr", lambda s: round(100.0 * s.mean(), 1)),
-                exp_loss_m=("expected_loss", lambda s: round(s.sum() / 1e6, 2)),
-                exp_profit_m=("sim_net_profit", lambda s: round(s.sum() / 1e6, 2)),
-            )
-            .sort_values("decile_num")
-        )
+        decile_econ = summarize_deciles(sim)
 
         fig_econ = go.Figure()
         fig_econ.add_trace(

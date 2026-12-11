@@ -1,3 +1,11 @@
+from pathlib import Path
+import sys
+
+# ensure project root is importable when running file directly via vs code play button
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
 import numpy as np
 import pandas as pd
 from sklearn.linear_model import LogisticRegression
@@ -82,10 +90,19 @@ def fit_woe_binning(
         stats["woe"] = np.log(dist_good / dist_bad)
         stats["iv_contrib"] = (dist_good - dist_bad) * stats["woe"]
         iv_value = float(stats["iv_contrib"].sum())
+        is_selected = bool(iv_value >= min_iv)
 
-        iv_rows.append({"feature": col, "iv": round(iv_value, 4), "bins": len(stats)})
+        iv_rows.append(
+            {
+                "feature": col,
+                "iv": round(iv_value, 4),
+                "bins": int(len(stats)),
+                "selected": is_selected,
+                "min_iv": float(min_iv),
+            }
+        )
 
-        if iv_value >= min_iv:
+        if is_selected:
             spec[col] = {
                 "bin_type": bin_type,
                 "edges": edges,
@@ -122,6 +139,18 @@ def compute_ks(y_true: np.ndarray, pd_hat: np.ndarray) -> float:
     return float(np.max(np.abs(cum_bad - cum_good)))
 
 
+def evaluate_scorecard_metrics(y_true: np.ndarray, pd_hat: np.ndarray) -> dict[str, float]:
+    # compute discrimination metrics from binary targets and predicted probabilities
+    auc = float(roc_auc_score(y_true, pd_hat))
+    gini = 2.0 * auc - 1.0
+    ks = compute_ks(y_true, pd_hat)
+    return {
+        "roc_auc": auc,
+        "gini": gini,
+        "ks": ks,
+    }
+
+
 def pd_to_score(pd_hat: np.ndarray, base_score: float = 600.0, pdo: float = 20.0, base_odds: float = 20.0) -> np.ndarray:
     # standard banking scorecard scaling (higher score = lower default risk)
     clipped_pd = np.clip(pd_hat, 1e-6, 1 - 1e-6)
@@ -156,30 +185,31 @@ def run_scorecard_pipeline() -> None:
         min_iv=0.02,
     )
 
-    print("=== top features by information value (iv) ===")
-    print(iv_summary.to_string(index=False))
-
     X_train_woe = transform_woe(df_train, spec)
     X_test_woe = transform_woe(df_test, spec)
     X_all_woe = transform_woe(df, spec)
 
-    model = LogisticRegression(max_iter=1000, C=1.0)
+    model = LogisticRegression(max_iter=1000)
     model.fit(X_train_woe, df_train["target"])
+
+    coef_map = dict(zip(spec.keys(), model.coef_[0]))
+    iv_summary["coefficient"] = iv_summary["feature"].map(coef_map).round(4)
+
+    print("=== top features by information value (iv) ===")
+    print(iv_summary.to_string(index=False))
 
     train_pd = model.predict_proba(X_train_woe)[:, 1]
     test_pd = model.predict_proba(X_test_woe)[:, 1]
 
-    train_auc = roc_auc_score(df_train["target"], train_pd)
-    test_auc = roc_auc_score(df_test["target"], test_pd)
-    test_gini = 2.0 * test_auc - 1.0
-    test_ks = compute_ks(df_test["target"].to_numpy(), test_pd)
+    train_metrics = evaluate_scorecard_metrics(df_train["target"].to_numpy(), train_pd)
+    test_metrics = evaluate_scorecard_metrics(df_test["target"].to_numpy(), test_pd)
 
     print("\n=== out-of-sample scorecard performance (test set) ===")
-    print(f"Selected features (IV >= 0.02): {len(spec)}")
-    print(f"Train ROC-AUC: {train_auc:.4f}")
-    print(f"Test  ROC-AUC: {test_auc:.4f}")
-    print(f"Test  Gini:    {test_gini:.4f}")
-    print(f"Test  KS:      {test_ks:.4f}")
+    print(f"Selected features (IV >= 0.02): {int(iv_summary['selected'].sum())}")
+    print(f"Train ROC-AUC: {train_metrics['roc_auc']:.4f}")
+    print(f"Test  ROC-AUC: {test_metrics['roc_auc']:.4f}")
+    print(f"Test  Gini:    {test_metrics['gini']:.4f}")
+    print(f"Test  KS:      {test_metrics['ks']:.4f}")
 
     # score full borrower base and save back to duckdb
     df["pd_hat"] = np.round(model.predict_proba(X_all_woe)[:, 1], 6)
@@ -206,6 +236,9 @@ def run_scorecard_pipeline() -> None:
     with get_connection() as conn:
         conn.register("scored_df_view", scored_df)
         conn.execute("CREATE OR REPLACE TABLE mart_scored_borrowers AS SELECT * FROM scored_df_view;")
+
+        conn.register("iv_summary_view", iv_summary)
+        conn.execute("CREATE OR REPLACE TABLE mart_scorecard_features AS SELECT * FROM iv_summary_view;")
 
         q_deciles = """
         SELECT

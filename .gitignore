@@ -1,5 +1,38 @@
-﻿data/
-.venv/
+﻿
+# python
 __pycache__/
-*.pyc
+*.py[cod]
+*$py.class
+
+# virtual environment
+.venv/
+venv/
+env/
+
+# datasets
+data/raw/*
+data/processed/*
+
+# keep data directories in git
+!data/raw/.gitkeep
+!data/processed/.gitkeep
+
+# streamlit secrets
+.streamlit/secrets.toml
+
+# jupyter
 .ipynb_checkpoints/
+
+# generated databases
+*.duckdb
+*.db
+
+# temporary files
+project_structure.txt
+*.log
+
+# build artifacts
+build/
+dist/
+*.egg-info/
+----

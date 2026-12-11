@@ -1,4 +1,4 @@
--- build monthly loan tape with point-in-time dpd buckets, absorbing default flags, and ead
+-- build monthly loan tape with point-in-time dpd buckets, absorbing default flags, and true ead
 CREATE OR REPLACE TABLE mart_loan_tape AS
 WITH pos_dedup AS (
     -- deduplicate to one row per loan and calendar month
@@ -16,6 +16,14 @@ WITH pos_dedup AS (
         ON p.SK_ID_PREV = l.sk_id_prev
     GROUP BY p.SK_ID_PREV, p.MONTHS_BALANCE
 ),
+paid_totals AS (
+    -- sum actual payments collected per loan from staging installments
+    SELECT
+        sk_id_prev,
+        SUM(amt_paid) AS total_amt_paid
+    FROM stg_installments
+    GROUP BY sk_id_prev
+),
 mob_indexed AS (
     SELECT
         d.sk_id_prev,
@@ -24,6 +32,7 @@ mob_indexed AS (
         l.pricing_tier,
         l.origination_quarter,
         l.amt_credit,
+        l.amt_annuity,
         l.term_months,
         l.implied_apr,
         d.months_balance,
@@ -33,7 +42,8 @@ mob_indexed AS (
         d.sk_dpd_def,
         d.remaining_inst,
         d.contract_status,
-        -- estimate remaining principal balance from remaining installment ratio
+        COALESCE(pt.total_amt_paid, 0.0) AS total_amt_paid,
+        -- estimate active remaining principal balance from remaining installment ratio
         CASE
             WHEN d.contract_status IN ('Completed', 'Returned to the store', 'Canceled') THEN 0.0
             WHEN d.total_scheduled_inst > 0 AND d.remaining_inst IS NOT NULL
@@ -43,6 +53,8 @@ mob_indexed AS (
     FROM pos_dedup d
     INNER JOIN stg_loans l
         ON d.sk_id_prev = l.sk_id_prev
+    LEFT JOIN paid_totals pt
+        ON d.sk_id_prev = pt.sk_id_prev
 ),
 bucketed AS (
     SELECT
@@ -95,11 +107,16 @@ SELECT
         ROWS UNBOUNDED PRECEDING
     ) AS is_ever_90dpd,
     first_default_mob,
-    -- capture remaining principal at the exact month the loan first defaulted
-    COALESCE(
-        MAX(CASE WHEN mob = first_default_mob THEN est_remaining_principal ELSE NULL END) OVER (
-            PARTITION BY sk_id_prev
-        ),
-        0.0
-    ) AS ead_at_default
+    -- compute unpaid principal at default by subtracting principal share of collected payments
+    CASE
+        WHEN first_default_mob IS NOT NULL THEN
+            ROUND(
+                GREATEST(
+                    0.0,
+                    amt_credit - (total_amt_paid * (amt_credit / NULLIF(amt_annuity * term_months, 0)))
+                ),
+                2
+            )
+        ELSE 0.0
+    END AS ead_at_default
 FROM default_timing;
