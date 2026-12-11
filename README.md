@@ -30,11 +30,20 @@ Most portfolio credit models stop at predicting whether a borrower defaults. In 
 
 ## Dashboard Views
 
-*(Add screenshots of your running Streamlit app inside a `docs/` folder to render them here.)*
+### 1. Vintage & Roll-Rate Dynamics
+Right-censored cumulative `30+ DPD` and `90+ Default` curves by APR tier alongside a monthly Markov delinquency transition matrix.
 
-- **Tab 1 - Vintage & Roll-Rate Dynamics:** Right-censored cumulative `30+ DPD` and `90+ Default` curves by APR tier alongside a monthly Markov transition heatmap (`docs/vintage_roll_rates.png`).
-- **Tab 2 - Scorecard & Calibration:** Out-of-sample predicted PD vs. realized default rate across risk deciles and score distributions for good vs. defaulted borrowers (`docs/scorecard_calibration.png`).
-- **Tab 3 - Unit Economics & Cutoff Simulator:** Real-time portfolio approval rate, expected loss, net profit, and decile-level breakeven APR under active policy settings (`docs/unit_economics_simulator.png`).
+![Credit Vintage and Roll-Rate Analysis](assets/01-credit-vintage-roll-rate-analysis.png)
+
+### 2. Scorecard & Calibration
+Out-of-sample predicted PD vs. realized default rate across risk deciles and score distributions separating good vs. defaulted borrowers.
+
+![Credit Scorecard Calibration](assets/02-credit-scorecard-calibration.png)
+
+### 3. Unit Economics & Cutoff Simulator
+Real-time portfolio approval rate, expected loss, net profit, and decile-level breakeven APR under active underwriting and pricing settings.
+
+![Credit Unit Economics and Cutoff Simulator](assets/03-credit-unit-economics-cutoff-simulator.png)
 
 ## Project Structure
 
@@ -42,6 +51,10 @@ Most portfolio credit models stop at predicting whether a borrower defaults. In 
 credit-vintage-risk-engine/
 ├── app.py                        # Streamlit interactive risk & pricing dashboard
 ├── requirements.txt              # Direct Python dependencies
+├── assets/
+│   ├── 01-credit-vintage-roll-rate-analysis.png
+│   ├── 02-credit-scorecard-calibration.png
+│   └── 03-credit-unit-economics-cutoff-simulator.png
 ├── .streamlit/
 │   └── config.toml               # Dark theme and brand accent configuration
 ├── sql/
