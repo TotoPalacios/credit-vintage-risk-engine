@@ -7,6 +7,19 @@ name = "credit-vintage-risk-engine"
 version = "0.2.0"
 description = "Consumer credit vintage, roll-rate, WoE scorecard, and unit economics engine."
 requires-python = ">=3.10"
+dependencies = [
+    "duckdb>=1.1.0",
+    "numpy>=1.26.0",
+    "pandas>=2.2.0",
+    "plotly>=5.22.0",
+    "scikit-learn>=1.10.0",
+    "streamlit>=1.38.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+]
 
 [tool.setuptools.packages.find]
 include = ["src*"]

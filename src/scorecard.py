@@ -209,7 +209,7 @@ def evaluate_scorecard_metrics(y_true: np.ndarray, pd_hat: np.ndarray) -> dict[s
 
     # calibration intercept & slope via logistic regression on predicted log-odds
     logit_pd = np.log(clipped_pd / (1.0 - clipped_pd)).reshape(-1, 1)
-    cal_model = LogisticRegression(C=1e6, max_iter=1000)
+    cal_model = LogisticRegression(alpha=1e-6, max_iter=1000)
     cal_model.fit(logit_pd, y_true)
     cal_intercept = float(cal_model.intercept_[0])
     cal_slope = float(cal_model.coef_[0][0])

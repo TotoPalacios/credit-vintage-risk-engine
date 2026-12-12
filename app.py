@@ -257,7 +257,8 @@ def main() -> None:
 
     st.title("Credit Vintage Risk & Unit Economics Engine")
     st.caption(
-        "End-to-end consumer credit risk warehouse, monotonic WoE logistic scorecard, and risk-based pricing simulator (Home Credit Dataset)."
+        "End-to-end consumer credit risk warehouse, monotonic WoE logistic scorecard, and risk-based pricing simulator "
+        "(Home Credit Dataset). Monetary figures ($) represent anonymized native currency units, not USD."
     )
 
     if not DB_PATH.exists():
@@ -661,6 +662,9 @@ def main() -> None:
             ),
             use_container_width=True,
             hide_index=True,
+        )
+        st.caption(
+            "Note: Monetary figures ($M) reflect Home Credit's anonymized native currency units, not USD."
         )
 
 
