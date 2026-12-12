@@ -1,2 +1,4 @@
-*.[sS][qQ][lL] linguist-detectable=true
-*.[sS][qQ][lL] linguist-language=SQL
+sql/* linguist-detectable=true
+sql/* linguist-language=SQL
+*.sQL linguist-detectable=true
+*.sQL linguist-language=SQL
