@@ -1,4 +1,2 @@
-sql/* linguist-detectable=true
-sql/* linguist-language=SQL
-*.sQL linguist-detectable=true
-*.sQL linguist-language=SQL
+*.sql linguist-detectable=true
+*.sql linguist-language=SQL
