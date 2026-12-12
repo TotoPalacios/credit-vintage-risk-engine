@@ -1,11 +1,21 @@
-from pathlib import Path
 import re
-import duckdb
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
+from src.config import (
+    DB_PATH,
+    DEFAULT_ADVERSE_SELECTION_FACTOR,
+    DEFAULT_COST_OF_FUNDS,
+    DEFAULT_MARKET_APR,
+    DEFAULT_MAX_APR_CAP,
+    DEFAULT_MIN_SCORE_CUTOFF,
+    DEFAULT_OPEX_RATE,
+    DEFAULT_PRICE_ELASTICITY,
+    DEFAULT_TARGET_MARGIN,
+)
+from src.db import get_connection
 from src.scorecard import evaluate_scorecard_metrics
 from src.simulator import (
     find_optimal_cutoff,
@@ -13,8 +23,6 @@ from src.simulator import (
     simulate_policy,
     summarize_deciles,
 )
-
-DB_PATH = Path("data/processed/credit_risk.duckdb")
 
 # Brand and dark-mode chart palette constants
 CARP_RED = "#E2211C"
@@ -50,6 +58,8 @@ DPD_STATUS_LABELS = {
     "3_DPD_61_90": "DPD 61-90",
     "4_Default_90Plus": "Default 90+",
     "5_Paid_Off": "Paid Off",
+    "6_Write_Off_Exit": "Write-Off Exit",
+    "7_Attrited_Exit": "Attrited Exit",
 }
 DPD_STATUS_ORDER = [
     "Current",
@@ -58,6 +68,8 @@ DPD_STATUS_ORDER = [
     "DPD 61-90",
     "Default 90+",
     "Paid Off",
+    "Write-Off Exit",
+    "Attrited Exit",
 ]
 
 
@@ -71,7 +83,6 @@ def apply_custom_theme() -> None:
     st.markdown(
         f"""
         <style>
-            /* Top and bottom Sky Blue stripes */
             [data-testid="stDecoration"] {{
                 background: {SKY_BLUE} !important;
                 height: 6px !important;
@@ -91,8 +102,6 @@ def apply_custom_theme() -> None:
                 z-index: 999999;
                 pointer-events: none;
             }}
-
-            /* CARP Red highlights replacing default Streamlit red */
             button[data-baseweb="tab"][aria-selected="true"] {{
                 color: {CARP_RED} !important;
                 border-bottom-color: {CARP_RED} !important;
@@ -117,32 +126,12 @@ def apply_custom_theme() -> None:
                 background-color: {CARP_RED} !important;
                 border-color: {CARP_RED} !important;
             }}
-
-            /* Uniform KPI card row alignment, height, margins, and spacing */
             [data-testid="stHorizontalBlock"]:has([data-testid="stMetric"]) {{
                 align-items: stretch !important;
                 gap: 1rem !important;
                 margin-top: 0.25rem !important;
                 margin-bottom: 0.75rem !important;
             }}
-            [data-testid="stHorizontalBlock"]:has([data-testid="stMetric"]) > [data-testid="column"],
-            [data-testid="stHorizontalBlock"]:has([data-testid="stMetric"]) > [data-testid="stColumn"] {{
-                display: flex !important;
-                flex-direction: column !important;
-            }}
-            [data-testid="stHorizontalBlock"]:has([data-testid="stMetric"]) [data-testid="stVerticalBlock"],
-            [data-testid="stHorizontalBlock"]:has([data-testid="stMetric"]) [data-testid="stVerticalBlockBorderWrapper"],
-            [data-testid="stHorizontalBlock"]:has([data-testid="stMetric"]) [data-testid="stElementContainer"],
-            [data-testid="stHorizontalBlock"]:has([data-testid="stMetric"]) .stMetric {{
-                flex: 1 1 auto !important;
-                display: flex !important;
-                flex-direction: column !important;
-                height: 100% !important;
-                margin-top: 0 !important;
-                margin-bottom: 0 !important;
-            }}
-
-            /* Dark borders and outlines (#21201D) */
             [data-testid="stSidebar"] {{
                 background-color: {DARK_CARD} !important;
                 border-right: 1px solid {DARK_BORDER} !important;
@@ -152,24 +141,7 @@ def apply_custom_theme() -> None:
                 border: 1px solid {DARK_BORDER} !important;
                 border-radius: 6px !important;
                 padding: 12px 16px !important;
-                margin-top: 0 !important;
-                margin-bottom: 0 !important;
-                height: 100% !important;
                 min-height: 108px !important;
-                display: flex !important;
-                flex-direction: column !important;
-                justify-content: flex-start !important;
-                box-sizing: border-box !important;
-            }}
-            div[data-baseweb="select"] > div {{
-                border-color: {DARK_BORDER} !important;
-            }}
-            div[data-baseweb="select"] > div:focus-within {{
-                border-color: {DARK_BORDER} !important;
-                box-shadow: 0 0 0 1px {DARK_BORDER} !important;
-            }}
-            [data-baseweb="tab-list"] {{
-                border-bottom-color: {DARK_BORDER} !important;
             }}
             [data-testid="stDataFrame"] {{
                 border: 1px solid {DARK_BORDER} !important;
@@ -192,20 +164,20 @@ st.set_page_config(
 def load_vintage_data() -> pd.DataFrame:
     query = """
     SELECT
+        origination_quarter,
         contract_type,
         pricing_tier,
         mob,
-        SUM(originated_loans) AS originated_loans,
-        SUM(originated_principal) AS originated_principal,
-        SUM(ever_30dpd_loans) AS ever_30dpd_loans,
-        SUM(defaulted_loans) AS defaulted_loans,
-        ROUND(100.0 * SUM(ever_30dpd_loans) / NULLIF(SUM(originated_loans), 0), 3) AS cum_30dpd_pct,
-        ROUND(100.0 * SUM(defaulted_loans) / NULLIF(SUM(originated_loans), 0), 3) AS cum_default_pct
+        originated_loans,
+        originated_principal,
+        ever_30dpd_loans,
+        defaulted_loans,
+        defaulted_ead,
+        ultimate_net_loss
     FROM mart_vintage
-    GROUP BY contract_type, pricing_tier, mob
-    ORDER BY contract_type, pricing_tier, mob;
+    ORDER BY origination_quarter, contract_type, pricing_tier, mob;
     """
-    with duckdb.connect(str(DB_PATH), read_only=True) as conn:
+    with get_connection(read_only=True) as conn:
         df = conn.execute(query).df()
 
     df["contract_type"] = df["contract_type"].map(
@@ -214,6 +186,7 @@ def load_vintage_data() -> pd.DataFrame:
     df["pricing_tier"] = df["pricing_tier"].map(
         lambda x: PRICING_TIER_LABELS.get(x, format_display_label(x))
     )
+    df["cohort_label"] = df["origination_quarter"].apply(lambda q: f"Q{int(q)}")
     return df
 
 
@@ -222,22 +195,21 @@ def load_roll_rates() -> pd.DataFrame:
     query = """
     SELECT
         contract_type,
+        pricing_tier,
         status_t,
         status_t1,
-        SUM(transition_count) AS transitions,
-        ROUND(
-            100.0 * SUM(transition_count) / SUM(SUM(transition_count)) OVER (PARTITION BY contract_type, status_t),
-            2
-        ) AS prob_pct
+        transition_count
     FROM mart_roll_rates
-    GROUP BY contract_type, status_t, status_t1
-    ORDER BY contract_type, status_t, status_t1;
+    ORDER BY contract_type, pricing_tier, status_t, status_t1;
     """
-    with duckdb.connect(str(DB_PATH), read_only=True) as conn:
+    with get_connection(read_only=True) as conn:
         df = conn.execute(query).df()
 
     df["contract_type"] = df["contract_type"].map(
         lambda x: CONTRACT_TYPE_LABELS.get(x, format_display_label(x))
+    )
+    df["pricing_tier"] = df["pricing_tier"].map(
+        lambda x: PRICING_TIER_LABELS.get(x, format_display_label(x))
     )
     df["status_t"] = df["status_t"].map(
         lambda x: DPD_STATUS_LABELS.get(x, format_display_label(x))
@@ -255,25 +227,20 @@ def get_cached_test_portfolio() -> pd.DataFrame:
 
 @st.cache_data(ttl=600)
 def load_scorecard_features() -> pd.DataFrame:
-    query = """
-    SELECT
-        feature,
-        iv,
-        bins,
-        selected,
-        min_iv,
-        coefficient
-    FROM mart_scorecard_features
-    ORDER BY iv DESC;
-    """
-    with duckdb.connect(str(DB_PATH), read_only=True) as conn:
-        tables = {
-            row[0]
-            for row in conn.execute("SELECT table_name FROM duckdb_tables();").fetchall()
-        }
+    with get_connection(read_only=True) as conn:
+        tables = {row[0] for row in conn.execute("SELECT table_name FROM duckdb_tables();").fetchall()}
         if "mart_scorecard_features" not in tables:
             return pd.DataFrame()
-        return conn.execute(query).df()
+        return conn.execute("SELECT * FROM mart_scorecard_features ORDER BY iv DESC;").df()
+
+
+@st.cache_data(ttl=600)
+def load_scorecard_points() -> pd.DataFrame:
+    with get_connection(read_only=True) as conn:
+        tables = {row[0] for row in conn.execute("SELECT table_name FROM duckdb_tables();").fetchall()}
+        if "mart_scorecard_points" not in tables:
+            return pd.DataFrame()
+        return conn.execute("SELECT * FROM mart_scorecard_points;").df()
 
 
 def set_cutoff_state(target_cutoff: int) -> None:
@@ -285,20 +252,21 @@ def main() -> None:
 
     st.title("Credit Vintage Risk & Unit Economics Engine")
     st.caption(
-        "End-to-end consumer credit risk warehouse, WoE logistic scorecard, and risk-based pricing simulator (Home Credit Dataset)."
+        "End-to-end consumer credit risk warehouse, monotonic WoE logistic scorecard, and risk-based pricing simulator (Home Credit Dataset)."
     )
 
     if not DB_PATH.exists():
-        st.error(f"Database not found at {DB_PATH}. Run the SQL and Python pipelines first.")
+        st.error(f"Database not found at {DB_PATH}. Run python -m src.run_pipeline first.")
         return
 
     df_vintage = load_vintage_data()
     df_roll = load_roll_rates()
     df_test = get_cached_test_portfolio()
     df_features = load_scorecard_features()
+    df_points = load_scorecard_points()
 
     if "min_score_cutoff" not in st.session_state:
-        st.session_state["min_score_cutoff"] = 560
+        st.session_state["min_score_cutoff"] = DEFAULT_MIN_SCORE_CUTOFF
 
     # Sidebar policy simulator controls
     st.sidebar.header("Underwriting & Pricing Policy")
@@ -313,19 +281,48 @@ def main() -> None:
         "Pricing Strategy",
         options=["Flat Market APR", "Risk-Based Pricing (Target Margin)"],
     )
-    base_apr_pct = st.sidebar.slider("Base / Flat APR (%)", min_value=15.0, max_value=55.0, value=32.0, step=1.0)
+    base_apr_pct = st.sidebar.slider(
+        "Base / Flat APR (%)", min_value=15.0, max_value=55.0, value=DEFAULT_MARKET_APR * 100.0, step=1.0
+    )
     target_margin_pct = st.sidebar.slider(
         "Target Net Spread over Breakeven (%)",
         min_value=2.0,
         max_value=20.0,
-        value=8.0,
+        value=DEFAULT_TARGET_MARGIN * 100.0,
         step=0.5,
         disabled=(pricing_mode == "Flat Market APR"),
     )
-    cost_of_funds_pct = st.sidebar.slider("Cost of Funds (%)", min_value=4.0, max_value=25.0, value=8.0, step=0.5)
-    opex_pct = st.sidebar.slider("Operating Expense (%)", min_value=1.0, max_value=10.0, value=3.0, step=0.5)
+    max_apr_cap_pct = st.sidebar.slider(
+        "Max APR Cap (%)",
+        min_value=30.0,
+        max_value=80.0,
+        value=DEFAULT_MAX_APR_CAP * 100.0,
+        step=1.0,
+        disabled=(pricing_mode == "Flat Market APR"),
+    )
+    price_elasticity = st.sidebar.slider(
+        "Price Elasticity (Take-Up Decay)",
+        min_value=0.0,
+        max_value=10.0,
+        value=DEFAULT_PRICE_ELASTICITY,
+        step=0.5,
+        disabled=(pricing_mode == "Flat Market APR"),
+    )
+    adverse_selection = st.sidebar.slider(
+        "Adverse Selection Factor",
+        min_value=0.0,
+        max_value=4.0,
+        value=DEFAULT_ADVERSE_SELECTION_FACTOR,
+        step=0.25,
+        disabled=(pricing_mode == "Flat Market APR"),
+    )
+    cost_of_funds_pct = st.sidebar.slider(
+        "Cost of Funds (%)", min_value=4.0, max_value=25.0, value=DEFAULT_COST_OF_FUNDS * 100.0, step=0.5
+    )
+    opex_pct = st.sidebar.slider(
+        "Operating Expense (%)", min_value=1.0, max_value=10.0, value=DEFAULT_OPEX_RATE * 100.0, step=0.5
+    )
 
-    # Delegate policy simulation and optimal cutoff calculation to src/simulator.py
     sim, kpis = simulate_policy(
         df=df_test,
         min_score_cutoff=min_score_cutoff,
@@ -334,6 +331,9 @@ def main() -> None:
         target_margin=target_margin_pct / 100.0,
         cost_of_funds=cost_of_funds_pct / 100.0,
         opex_rate=opex_pct / 100.0,
+        max_apr_cap=max_apr_cap_pct / 100.0,
+        price_elasticity=price_elasticity,
+        adverse_selection_factor=adverse_selection,
     )
     optimal_cutoff, _ = find_optimal_cutoff(
         df=df_test,
@@ -342,6 +342,9 @@ def main() -> None:
         target_margin=target_margin_pct / 100.0,
         cost_of_funds=cost_of_funds_pct / 100.0,
         opex_rate=opex_pct / 100.0,
+        max_apr_cap=max_apr_cap_pct / 100.0,
+        price_elasticity=price_elasticity,
+        adverse_selection_factor=adverse_selection,
     )
 
     st.sidebar.caption(f"Profit-maximizing cutoff for active settings: {optimal_cutoff}")
@@ -353,8 +356,12 @@ def main() -> None:
 
     # Top executive KPI strip
     k1, k2, k3, k4, k5 = st.columns(5, gap="medium")
-    k1.metric("Approval Rate (Test)", f"{kpis['approval_rate_pct']:.1f}%", f"{kpis['approved_loans']:,} loans")
-    k2.metric("Originated Volume", f"${kpis['approved_volume_m']:,.1f}M")
+    k1.metric(
+        "Approval Rate (Test)",
+        f"{kpis['approval_rate_pct']:.1f}%",
+        f"Take-up: {kpis['avg_take_up_pct']:.1f}%",
+    )
+    k2.metric("Expected Funded Volume", f"${kpis['approved_volume_m']:,.1f}M")
     k3.metric(
         "Portfolio Default Rate",
         f"{kpis['realized_default_rate_pct']:.2f}%",
@@ -370,49 +377,108 @@ def main() -> None:
     ])
 
     with tab1:
-        c1, c2 = st.columns([1.15, 1.0])
-        with c1:
-            st.subheader("Cumulative Delinquency Curves by Pricing Tier")
+        f1, f2, f3 = st.columns([1.0, 1.0, 1.2])
+        with f1:
             selected_product = st.selectbox(
-                "Select Loan Product",
+                "Loan Product",
                 options=sorted(df_vintage["contract_type"].unique()),
                 index=0,
             )
-            metric_choice = st.radio(
-                "Vintage Metric",
-                options=["cum_30dpd_pct", "cum_default_pct"],
-                format_func=lambda x: "Cumulative 30+ DPD Rate (%)" if x == "cum_30dpd_pct" else "Cumulative 90+ Default Rate (%)",
+        with f2:
+            vintage_view = st.radio(
+                "Vintage Breakdown",
+                options=["By Origination Cohort", "By Pricing Tier"],
                 horizontal=True,
             )
-            v_sub = df_vintage[df_vintage["contract_type"] == selected_product]
+        with f3:
+            metric_choice = st.selectbox(
+                "Vintage Metric",
+                options=[
+                    "cum_30dpd_pct",
+                    "cum_default_pct",
+                    "cum_ead_default_pct",
+                    "cum_net_loss_pct",
+                ],
+                format_func=lambda x: {
+                    "cum_30dpd_pct": "Cumulative 30+ DPD Rate (%)",
+                    "cum_default_pct": "Cumulative 90+ Default Rate (%)",
+                    "cum_ead_default_pct": "Cumulative EAD Default Rate (%)",
+                    "cum_net_loss_pct": "Cumulative Net Loss Rate (%)",
+                }[x],
+            )
+
+        c1, c2 = st.columns([1.15, 1.0])
+        with c1:
+            v_prod = df_vintage[df_vintage["contract_type"] == selected_product]
+            if vintage_view == "By Origination Cohort":
+                available_cohorts = sorted(v_prod["origination_quarter"].unique())
+                default_cohorts = available_cohorts[-8:] if len(available_cohorts) > 8 else available_cohorts
+                selected_cohorts = st.multiselect(
+                    "Origination Quarters (-1 = most recent)",
+                    options=available_cohorts,
+                    default=default_cohorts,
+                    format_func=lambda q: f"Q{int(q)}",
+                )
+                v_filtered = v_prod[v_prod["origination_quarter"].isin(selected_cohorts)]
+                group_col = "cohort_label"
+                color_map = None
+                cat_orders = {"cohort_label": [f"Q{int(q)}" for q in sorted(selected_cohorts)]}
+            else:
+                v_filtered = v_prod
+                group_col = "pricing_tier"
+                color_map = PRICING_TIER_COLORS
+                cat_orders = {"pricing_tier": PRICING_TIER_ORDER}
+
+            v_agg = (
+                v_filtered.groupby([group_col, "mob"], as_index=False)
+                .agg(
+                    originated_loans=("originated_loans", "sum"),
+                    originated_principal=("originated_principal", "sum"),
+                    ever_30dpd_loans=("ever_30dpd_loans", "sum"),
+                    defaulted_loans=("defaulted_loans", "sum"),
+                    defaulted_ead=("defaulted_ead", "sum"),
+                    ultimate_net_loss=("ultimate_net_loss", "sum"),
+                )
+            )
+            v_agg["cum_30dpd_pct"] = 100.0 * v_agg["ever_30dpd_loans"] / v_agg["originated_loans"]
+            v_agg["cum_default_pct"] = 100.0 * v_agg["defaulted_loans"] / v_agg["originated_loans"]
+            v_agg["cum_ead_default_pct"] = 100.0 * v_agg["defaulted_ead"] / v_agg["originated_principal"]
+            v_agg["cum_net_loss_pct"] = 100.0 * v_agg["ultimate_net_loss"] / v_agg["originated_principal"]
+
             fig_vintage = px.line(
-                v_sub,
+                v_agg,
                 x="mob",
                 y=metric_choice,
-                color="pricing_tier",
+                color=group_col,
                 markers=True,
-                category_orders={"pricing_tier": PRICING_TIER_ORDER},
-                color_discrete_map=PRICING_TIER_COLORS,
+                category_orders=cat_orders,
+                color_discrete_map=color_map,
                 template="plotly_dark",
-                labels={
-                    "mob": "Month on Book (MOB)",
-                    metric_choice: "Cumulative Rate (%)",
-                    "pricing_tier": "APR Tier",
-                },
-                title=f"{selected_product} - Right-Censored Vintage Curves",
+                labels={"mob": "Month on Book (MOB)", metric_choice: "Cumulative Rate (%)"},
+                title=f"{selected_product} - Right-Censored Vintage Curves ({vintage_view})",
             )
             fig_vintage.update_layout(
                 height=420,
-                legend_title_text="Pricing Tier",
                 paper_bgcolor="rgba(0,0,0,0)",
                 plot_bgcolor="rgba(0,0,0,0)",
             )
             st.plotly_chart(fig_vintage, use_container_width=True)
 
         with c2:
-            st.subheader("Monthly Markov Roll-Rate Matrix (%)")
+            selected_tier = st.selectbox(
+                "Roll-Rate Pricing Tier Filter",
+                options=["All Tiers"] + PRICING_TIER_ORDER,
+                index=0,
+            )
             r_sub = df_roll[df_roll["contract_type"] == selected_product]
-            pivot_roll = r_sub.pivot(index="status_t", columns="status_t1", values="prob_pct").fillna(0.0)
+            if selected_tier != "All Tiers":
+                r_sub = r_sub[r_sub["pricing_tier"] == selected_tier]
+
+            r_agg = r_sub.groupby(["status_t", "status_t1"], as_index=False)["transition_count"].sum()
+            r_agg["prob_pct"] = (
+                100.0 * r_agg["transition_count"] / r_agg.groupby("status_t")["transition_count"].transform("sum")
+            )
+            pivot_roll = r_agg.pivot(index="status_t", columns="status_t1", values="prob_pct").fillna(0.0)
             ordered_rows = [s for s in DPD_STATUS_ORDER if s in pivot_roll.index]
             ordered_cols = [s for s in DPD_STATUS_ORDER if s in pivot_roll.columns]
             pivot_roll = pivot_roll.reindex(index=ordered_rows, columns=ordered_cols)
@@ -428,33 +494,31 @@ def main() -> None:
                     "y": "Current Status (t)",
                     "color": "Probability (%)",
                 },
-                title=f"{selected_product} - Delinquency Transition Matrix",
+                title=f"{selected_product} ({selected_tier}) - Roll-Rate Matrix",
             )
             fig_roll.update_layout(
-                height=465,
+                height=440,
                 paper_bgcolor="rgba(0,0,0,0)",
                 plot_bgcolor="rgba(0,0,0,0)",
             )
             st.plotly_chart(fig_roll, use_container_width=True)
 
     with tab2:
-        st.subheader(f"Out-of-Sample WoE Scorecard Calibration (Test Split: {len(df_test):,} Borrowers)")
+        st.subheader(f"Out-of-Sample Monotonic WoE Scorecard (Test Split: {len(df_test):,} Borrowers)")
         scorecard_metrics = evaluate_scorecard_metrics(
             df_test["target"].to_numpy(),
             df_test["pd_hat"].to_numpy(),
         )
-        if not df_features.empty:
-            selected_count = int(df_features["selected"].sum())
-            min_iv_threshold = float(df_features["min_iv"].iloc[0])
-            selected_features_display = f"{selected_count} (IV >= {min_iv_threshold:.2f})"
-        else:
-            selected_features_display = "Run src.scorecard"
-
-        m1, m2, m3, m4 = st.columns(4, gap="medium")
+        m1, m2, m3, m4, m5 = st.columns(5, gap="medium")
         m1.metric("Test ROC-AUC", f"{scorecard_metrics['roc_auc']:.4f}")
-        m2.metric("Test Gini Coefficient", f"{scorecard_metrics['gini']:.4f}")
-        m3.metric("Test KS Statistic", f"{scorecard_metrics['ks']:.4f}")
-        m4.metric("Selected WoE Features", selected_features_display)
+        m2.metric("Test Gini", f"{scorecard_metrics['gini']:.4f}")
+        m3.metric("Test KS", f"{scorecard_metrics['ks']:.4f}")
+        m4.metric("Brier Score", f"{scorecard_metrics['brier_score']:.4f}")
+        m5.metric(
+            "Cal Slope / Int",
+            f"{scorecard_metrics['cal_slope']:.2f}",
+            f"Int: {scorecard_metrics['cal_intercept']:.3f}",
+        )
 
         cal_df = (
             df_test.groupby(["decile_num", "risk_decile"], as_index=False)
@@ -526,6 +590,10 @@ def main() -> None:
             )
             st.plotly_chart(fig_hist, use_container_width=True)
 
+        if not df_points.empty:
+            with st.expander("View Additive Scorecard Points Table (Bin-Level WoE & Points)"):
+                st.dataframe(df_points, use_container_width=True, hide_index=True)
+
     with tab3:
         st.subheader("Decile-Level Unit Economics under Active Policy")
         decile_econ = summarize_deciles(sim)
@@ -535,7 +603,7 @@ def main() -> None:
             go.Bar(
                 x=decile_econ["risk_decile"],
                 y=decile_econ["exp_profit_m"],
-                name="Expected Net Profit ($M)",
+                name="Expected Funded Net Profit ($M)",
                 marker_color=PROFIT_GREEN,
             )
         )
@@ -552,7 +620,7 @@ def main() -> None:
         )
         fig_econ.update_layout(
             template="plotly_dark",
-            title="Expected Net Profit ($M) vs. Breakeven APR (%) by Risk Decile",
+            title="Expected Funded Net Profit ($M) vs. Breakeven APR (%) by Risk Decile",
             xaxis_title="Risk Decile",
             yaxis=dict(
                 title=dict(text="Expected Net Profit ($M)", font=dict(color=PROFIT_GREEN)),
@@ -577,12 +645,13 @@ def main() -> None:
                     "risk_decile": "Decile",
                     "borrowers": "Borrowers",
                     "approved_pct": "Approved (%)",
+                    "avg_take_up_pct": "Take-Up (%)",
                     "avg_score": "Avg Score",
-                    "avg_pd_pct": "Avg PD (%)",
+                    "avg_pd_pct": "Effective PD (%)",
                     "avg_breakeven_apr": "Breakeven APR (%)",
                     "avg_offered_apr": "Offered APR (%)",
-                    "exp_loss_m": "Expected Loss ($M)",
-                    "exp_profit_m": "Net Profit ($M)",
+                    "exp_loss_m": "Funded EL ($M)",
+                    "exp_profit_m": "Funded Profit ($M)",
                 }
             ),
             use_container_width=True,

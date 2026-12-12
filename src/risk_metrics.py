@@ -9,67 +9,72 @@ if str(PROJECT_ROOT) not in sys.path:
 import numpy as np
 import pandas as pd
 
+from src.config import (
+    DEFAULT_COST_OF_FUNDS,
+    DEFAULT_MARKET_APR,
+    DEFAULT_OPEX_RATE,
+    EAD_FACTOR_BOUNDS,
+    FALLBACK_EAD_FACTOR,
+    FALLBACK_LGD,
+    LGD_BOUNDS,
+)
 from src.db import get_connection
+from src.economics import compute_unit_economics
 
 
 def estimate_empirical_lgd_ead() -> tuple[float, float]:
-    # estimate empirical ead factor and lgd from historical defaulted cash loans
+    # estimate empirical ead factor and lgd directly from mart_loan_tape (single source of truth)
     query = """
-    WITH defaulted_loans AS (
+    WITH defaulted_cash_loans AS (
         SELECT
-            t.sk_id_prev,
-            l.amt_credit,
-            l.amt_annuity,
-            l.term_months,
-            MIN(t.months_balance) FILTER (WHERE t.dpd_bucket = '4_Default_90Plus') AS default_month_bal
-        FROM mart_loan_tape t
-        INNER JOIN stg_loans l
-            ON t.sk_id_prev = l.sk_id_prev
-        WHERE t.contract_type = 'Cash loans'
-          AND t.first_default_mob IS NOT NULL
-        GROUP BY t.sk_id_prev, l.amt_credit, l.amt_annuity, l.term_months
-    ),
-    payment_splits AS (
-        SELECT
-            d.sk_id_prev,
-            d.amt_credit,
-            d.amt_annuity,
-            d.term_months,
-            COALESCE(SUM(i.amt_paid) FILTER (WHERE i.last_paid_day <= d.default_month_bal * 30), 0.0) AS paid_before_default,
-            COALESCE(SUM(i.amt_paid) FILTER (WHERE i.last_paid_day > d.default_month_bal * 30), 0.0) AS paid_after_default
-        FROM defaulted_loans d
-        LEFT JOIN stg_installments i
-            ON d.sk_id_prev = i.sk_id_prev
-        GROUP BY d.sk_id_prev, d.amt_credit, d.amt_annuity, d.term_months
-    ),
-    loan_severity AS (
-        SELECT
-            amt_credit,
-            GREATEST(
-                0.0,
-                amt_credit - (paid_before_default * (amt_credit / NULLIF(amt_annuity * term_months, 0)))
-            ) AS ead_amount,
-            paid_after_default * (amt_credit / NULLIF(amt_annuity * term_months, 0)) AS recovered_principal
-        FROM payment_splits
+            sk_id_prev,
+            MAX(amt_credit) AS amt_credit,
+            MAX(ead_at_default) AS ead_amount,
+            MAX(recovered_after_default) AS recovered_amount
+        FROM mart_loan_tape
+        WHERE contract_type = 'Cash loans'
+          AND first_default_mob IS NOT NULL
+        GROUP BY sk_id_prev
     )
     SELECT
+        COUNT(*) AS defaulted_loans,
         ROUND(SUM(ead_amount) / NULLIF(SUM(amt_credit), 0), 4) AS empirical_ead_factor,
         ROUND(
-            1.0 - LEAST(1.0, SUM(recovered_principal) / NULLIF(SUM(ead_amount), 0)),
+            1.0 - LEAST(1.0, SUM(recovered_amount) / NULLIF(SUM(ead_amount), 0)),
             4
         ) AS empirical_lgd
-    FROM loan_severity
+    FROM defaulted_cash_loans
     WHERE ead_amount > 0;
     """
     with get_connection(read_only=True) as conn:
         res = conn.execute(query).fetchone()
 
-    raw_ead_factor = float(res[0]) if res and res[0] is not None else 0.70
-    raw_lgd = float(res[1]) if res and res[1] is not None else 0.75
+    if not res or res[1] is None or res[2] is None:
+        print("WARNING: insufficient defaulted loans for empirical calibration; using fallback EAD/LGD.")
+        return FALLBACK_EAD_FACTOR, FALLBACK_LGD
 
-    # bound parameters within realistic unsecured retail lending ranges
-    ead_factor = float(np.clip(raw_ead_factor, 0.50, 0.90))
-    lgd = float(np.clip(raw_lgd, 0.55, 0.85))
+    defaulted_cnt, raw_ead_factor, raw_lgd = int(res[0]), float(res[1]), float(res[2])
+    ead_low, ead_high = EAD_FACTOR_BOUNDS
+    lgd_low, lgd_high = LGD_BOUNDS
+
+    ead_factor = float(np.clip(raw_ead_factor, ead_low, ead_high))
+    lgd = float(np.clip(raw_lgd, lgd_low, lgd_high))
+
+    if ead_factor != raw_ead_factor:
+        print(
+            f"WARNING: raw empirical EAD factor ({raw_ead_factor:.2%}) outside bounds "
+            f"[{ead_low:.0%}, {ead_high:.0%}]; clipped to {ead_factor:.2%} (n={defaulted_cnt:,})."
+        )
+    if lgd != raw_lgd:
+        print(
+            f"WARNING: raw empirical LGD ({raw_lgd:.2%}) outside bounds "
+            f"[{lgd_low:.0%}, {lgd_high:.0%}]; clipped to {lgd:.2%} (n={defaulted_cnt:,})."
+        )
+
+    print(
+        f"Empirical calibration (n={defaulted_cnt:,} defaulted cash loans) | "
+        f"Raw EAD: {raw_ead_factor:.2%} -> {ead_factor:.2%} | Raw LGD: {raw_lgd:.2%} -> {lgd:.2%}"
+    )
     return ead_factor, lgd
 
 
@@ -82,9 +87,9 @@ def estimate_term_months(amt_credit: np.ndarray, amt_annuity: np.ndarray, ref_ap
 
 
 def build_portfolio_economics(
-    cost_of_funds: float = 0.08,
-    opex_rate: float = 0.03,
-    market_apr: float = 0.32,
+    cost_of_funds: float = DEFAULT_COST_OF_FUNDS,
+    opex_rate: float = DEFAULT_OPEX_RATE,
+    market_apr: float = DEFAULT_MARKET_APR,
 ) -> None:
     ead_factor, lgd = estimate_empirical_lgd_ead()
     print(f"Calibrated risk parameters | EAD Factor: {ead_factor:.2%}, LGD: {lgd:.2%}")
@@ -105,17 +110,15 @@ def build_portfolio_economics(
     df["expected_loss"] = np.round(df["pd_hat"] * df["lgd"] * df["ead"], 2)
     df["expected_loss_rate"] = np.round(df["expected_loss"] / df["amt_credit"], 4)
 
-    # compute average amortizing balance factor and minimum breakeven apr
-    term_years = df["est_term_months"] / 12.0
-    avg_balance_factor = (df["est_term_months"] + 1.0) / (2.0 * df["est_term_months"])
-    annualized_el_on_avg_bal = df["expected_loss_rate"] / (term_years * avg_balance_factor)
-
-    df["breakeven_apr"] = np.round(annualized_el_on_avg_bal + cost_of_funds + opex_rate, 4)
-
-    # expected net profit at baseline market apr
-    gross_interest_income = df["amt_credit"] * market_apr * term_years * avg_balance_factor
-    funding_and_opex = df["amt_credit"] * (cost_of_funds + opex_rate) * term_years * avg_balance_factor
-    df["expected_net_profit"] = np.round(gross_interest_income - funding_and_opex - df["expected_loss"], 2)
+    # delegate interest, breakeven apr, and profit math to shared economics module
+    df = compute_unit_economics(
+        df=df,
+        offered_apr=market_apr,
+        cost_of_funds=cost_of_funds,
+        opex_rate=opex_rate,
+    )
+    df["breakeven_apr"] = np.round(df["breakeven_apr"], 4)
+    df["expected_net_profit"] = np.round(df["expected_net_profit"], 2)
 
     with get_connection() as conn:
         conn.register("econ_df_view", df)

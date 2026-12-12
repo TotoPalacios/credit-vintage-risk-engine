@@ -1,8 +1,7 @@
 from pathlib import Path
 import duckdb
 
-DB_PATH = Path("data/processed/credit_risk.duckdb")
-RAW_DIR = Path("data/raw")
+from src.config import DB_PATH, RAW_DIR
 
 
 def get_connection(read_only: bool = False) -> duckdb.DuckDBPyConnection:
