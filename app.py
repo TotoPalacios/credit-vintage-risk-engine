@@ -109,7 +109,7 @@ def apply_custom_theme() -> None:
             button[data-baseweb="tab"]:hover {{
                 color: {CARP_RED} !important;
             }}
-            [data-baseweb="tab-highlight"] {{
+            [data-testid="stTabHighlight"] {{
                 background-color: {CARP_RED} !important;
             }}
             div[data-baseweb="slider"] div[role="slider"] {{
@@ -141,7 +141,12 @@ def apply_custom_theme() -> None:
                 border: 1px solid {DARK_BORDER} !important;
                 border-radius: 6px !important;
                 padding: 12px 16px !important;
-                min-height: 108px !important;
+                height: 145px !important;
+                min-height: 145px !important;
+                box-sizing: border-box !important;
+                display: flex !important;
+                flex-direction: column !important;
+                justify-content: flex-start !important;
             }}
             [data-testid="stDataFrame"] {{
                 border: 1px solid {DARK_BORDER} !important;
