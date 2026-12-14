@@ -1,3 +1,4 @@
+from pathlib import Path
 import re
 import pandas as pd
 import plotly.express as px
@@ -167,21 +168,9 @@ st.set_page_config(
 
 @st.cache_data(ttl=600)
 def load_vintage_data() -> pd.DataFrame:
-    query = """
-    SELECT
-        origination_quarter,
-        contract_type,
-        pricing_tier,
-        mob,
-        originated_loans,
-        originated_principal,
-        ever_30dpd_loans,
-        defaulted_loans,
-        defaulted_ead,
-        ultimate_net_loss
-    FROM mart_vintage
-    ORDER BY origination_quarter, contract_type, pricing_tier, mob;
-    """
+    query = (Path(__file__).resolve().parent / "sql" / "09_dashboard_vintage.sql").read_text(
+        encoding="utf-8"
+    )
     with get_connection(read_only=True) as conn:
         df = conn.execute(query).df()
 
@@ -197,16 +186,9 @@ def load_vintage_data() -> pd.DataFrame:
 
 @st.cache_data(ttl=600)
 def load_roll_rates() -> pd.DataFrame:
-    query = """
-    SELECT
-        contract_type,
-        pricing_tier,
-        status_t,
-        status_t1,
-        transition_count
-    FROM mart_roll_rates
-    ORDER BY contract_type, pricing_tier, status_t, status_t1;
-    """
+    query = (Path(__file__).resolve().parent / "sql" / "10_dashboard_roll_rates.sql").read_text(
+        encoding="utf-8"
+    )
     with get_connection(read_only=True) as conn:
         df = conn.execute(query).df()
 

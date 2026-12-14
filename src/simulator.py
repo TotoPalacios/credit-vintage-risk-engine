@@ -23,29 +23,12 @@ from src.config import (
 from src.db import get_connection
 from src.economics import compute_unit_economics
 
+SQL_DIR = Path(__file__).resolve().parent.parent / "sql"
+
 
 def load_portfolio_economics(split: str = "test") -> pd.DataFrame:
     # load scored borrower unit economics from duckdb
-    query = """
-    SELECT
-        sk_id_curr,
-        split,
-        target,
-        amt_credit,
-        amt_annuity,
-        credit_to_income,
-        pd_hat,
-        credit_score,
-        risk_decile,
-        decile_num,
-        est_term_months,
-        ead,
-        lgd,
-        expected_loss,
-        breakeven_apr
-    FROM mart_portfolio_economics
-    WHERE split = ?;
-    """
+    query = (SQL_DIR / "08_load_portfolio_economics.sql").read_text(encoding="utf-8")
     with get_connection(read_only=True) as conn:
         return conn.execute(query, [split]).df()
 

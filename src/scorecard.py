@@ -15,6 +15,8 @@ from sklearn.model_selection import train_test_split
 from src.config import DEFAULT_MIN_IV
 from src.db import get_connection
 
+SQL_DIR = Path(__file__).resolve().parent.parent / "sql"
+
 NUMERIC_FEATURES = [
     "amt_income_total",
     "amt_credit",
@@ -388,19 +390,7 @@ def run_scorecard_pipeline() -> None:
         conn.register("points_table_view", points_table)
         conn.execute("CREATE OR REPLACE TABLE mart_scorecard_points AS SELECT * FROM points_table_view;")
 
-        q_deciles = """
-        SELECT
-            risk_decile,
-            COUNT(*) AS borrowers,
-            MIN(credit_score) AS min_score,
-            MAX(credit_score) AS max_score,
-            ROUND(AVG(pd_hat) * 100, 2) AS avg_pred_pd_pct,
-            ROUND(AVG(target) * 100, 2) AS actual_default_pct
-        FROM mart_scored_borrowers
-        WHERE split = 'test'
-        GROUP BY risk_decile
-        ORDER BY CAST(REPLACE(risk_decile, 'D', '') AS INTEGER);
-        """
+        q_deciles = (SQL_DIR / "07_scorecard_decile_calibration.sql").read_text(encoding="utf-8")
         print("\n=== test set calibration by risk decile (train-fitted cutoffs) ===")
         print(conn.execute(q_deciles).df().to_string(index=False))
 

@@ -21,31 +21,12 @@ from src.config import (
 from src.db import get_connection
 from src.economics import compute_unit_economics
 
+SQL_DIR = Path(__file__).resolve().parent.parent / "sql"
+
 
 def estimate_empirical_lgd_ead() -> tuple[float, float]:
     # estimate empirical ead factor and lgd directly from mart_loan_tape (single source of truth)
-    query = """
-    WITH defaulted_cash_loans AS (
-        SELECT
-            sk_id_prev,
-            MAX(amt_credit) AS amt_credit,
-            MAX(ead_at_default) AS ead_amount,
-            MAX(recovered_after_default) AS recovered_amount
-        FROM mart_loan_tape
-        WHERE contract_type = 'Cash loans'
-          AND first_default_mob IS NOT NULL
-        GROUP BY sk_id_prev
-    )
-    SELECT
-        COUNT(*) AS defaulted_loans,
-        ROUND(SUM(ead_amount) / NULLIF(SUM(amt_credit), 0), 4) AS empirical_ead_factor,
-        ROUND(
-            1.0 - LEAST(1.0, SUM(recovered_amount) / NULLIF(SUM(ead_amount), 0)),
-            4
-        ) AS empirical_lgd
-    FROM defaulted_cash_loans
-    WHERE ead_amount > 0;
-    """
+    query = (SQL_DIR / "05_empirical_lgd_ead.sql").read_text(encoding="utf-8")
     with get_connection(read_only=True) as conn:
         res = conn.execute(query).fetchone()
 
@@ -124,22 +105,7 @@ def build_portfolio_economics(
         conn.register("econ_df_view", df)
         conn.execute("CREATE OR REPLACE TABLE mart_portfolio_economics AS SELECT * FROM econ_df_view;")
 
-        q_summary = """
-        SELECT
-            decile_num,
-            risk_decile,
-            COUNT(*) AS borrowers,
-            ROUND(AVG(credit_score), 0) AS avg_score,
-            ROUND(AVG(pd_hat) * 100, 2) AS avg_pd_pct,
-            ROUND(AVG(amt_credit), 0) AS avg_loan,
-            ROUND(AVG(expected_loss), 0) AS avg_el,
-            ROUND(AVG(breakeven_apr) * 100, 1) AS breakeven_apr_pct,
-            ROUND(SUM(expected_net_profit) / 1e6, 2) AS total_exp_profit_m
-        FROM mart_portfolio_economics
-        WHERE split = 'test'
-        GROUP BY decile_num, risk_decile
-        ORDER BY decile_num;
-        """
+        q_summary = (SQL_DIR / "06_decile_economics_summary.sql").read_text(encoding="utf-8")
         print("\n=== out-of-sample unit economics by risk decile (baseline 32% apr) ===")
         print(conn.execute(q_summary).df().to_string(index=False))
 
