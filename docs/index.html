@@ -1,0 +1,592 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Credit Vintage Risk &amp; Unit Economics Engine - Interactive Showcase</title>
+  <meta
+    name="description"
+    content="Static interactive showcase for the consumer credit risk DuckDB warehouse, monotonic WoE logistic scorecard, empirical EAD/LGD calibration, and risk-based pricing simulator."
+  />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2308080a'/%3E%3Crect x='12' y='6' width='8' height='20' rx='4' fill='%23dc2626'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <div class="ambient-bg" aria-hidden="true">
+    <svg
+      class="wave-svg"
+      viewBox="0 0 1440 900"
+      preserveAspectRatio="xMidYMid slice"
+      xmlns="http://www.w3.org/2000/svg"
+    >
+      <defs>
+        <filter id="silk-blur" x="-25%" y="-25%" width="150%" height="150%">
+          <feGaussianBlur stdDeviation="45" />
+        </filter>
+        <filter id="crest-blur" x="-25%" y="-25%" width="150%" height="150%">
+          <feGaussianBlur stdDeviation="24" />
+        </filter>
+
+        <!-- ribbon 1: deep wine diagonal base sweep (top-right to bottom-left) -->
+        <linearGradient id="wave-wine" x1="100%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stop-color="#7F1D1D" stop-opacity="0.52" />
+          <stop offset="48%" stop-color="#991B1B" stop-opacity="0.40" />
+          <stop offset="100%" stop-color="#050507" stop-opacity="0.15" />
+        </linearGradient>
+
+        <!-- ribbon 2: obsidian shadow fold carving depth between waves -->
+        <linearGradient id="wave-obsidian" x1="100%" y1="10%" x2="5%" y2="90%">
+          <stop offset="0%" stop-color="#050507" stop-opacity="0.92" />
+          <stop offset="55%" stop-color="#050507" stop-opacity="0.72" />
+          <stop offset="100%" stop-color="#08080A" stop-opacity="0.40" />
+        </linearGradient>
+
+        <!-- ribbon 3: main crimson silk sweep curving from top-right to bottom-left -->
+        <linearGradient id="wave-crimson" x1="100%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stop-color="#DC2626" stop-opacity="0.56" />
+          <stop offset="38%" stop-color="#991B1B" stop-opacity="0.46" />
+          <stop offset="76%" stop-color="#7F1D1D" stop-opacity="0.34" />
+          <stop offset="100%" stop-color="#050507" stop-opacity="0" />
+        </linearGradient>
+
+        <!-- ribbon 4: upper-right focal crimson sweep behind hero mini-metrics -->
+        <radialGradient id="wave-focal-hero" cx="84%" cy="14%" r="50%">
+          <stop offset="0%" stop-color="#DC2626" stop-opacity="0.58" />
+          <stop offset="45%" stop-color="#991B1B" stop-opacity="0.38" />
+          <stop offset="100%" stop-color="#050507" stop-opacity="0" />
+        </radialGradient>
+
+        <!-- ribbon 5: metallic silver-white glass crest highlight -->
+        <linearGradient id="wave-silver-crest" x1="100%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.24" />
+          <stop offset="32%" stop-color="#E4E4E7" stop-opacity="0.20" />
+          <stop offset="68%" stop-color="#FFFFFF" stop-opacity="0.08" />
+          <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0" />
+        </linearGradient>
+      </defs>
+
+      <g filter="url(#silk-blur)">
+        <path
+          d="M1620,-120 C1280,-40 1100,260 680,340 C300,415 120,620 -180,860 L-180,1080 C220,980 460,740 840,660 C1220,580 1480,360 1660,180 Z"
+          fill="url(#wave-wine)"
+        />
+        <path
+          d="M1600,120 C1220,180 1020,420 620,490 C260,555 80,720 -180,920 L-180,1040 C200,920 460,680 820,610 C1180,540 1460,380 1620,260 Z"
+          fill="url(#wave-obsidian)"
+        />
+        <path
+          d="M1580,40 C1260,140 1000,40 680,210 C380,370 200,560 -140,650 L-140,820 C260,760 500,540 790,410 C1100,270 1320,320 1600,220 Z"
+          fill="url(#wave-crimson)"
+        />
+        <path
+          d="M840,-180 C1060,-100 1280,-20 1600,-120 L1620,380 C1340,420 1120,260 920,180 C760,115 740,20 840,-180 Z"
+          fill="url(#wave-focal-hero)"
+        />
+      </g>
+
+      <g filter="url(#crest-blur)">
+        <path
+          d="M1560,60 C1230,165 980,65 660,235 C370,390 170,555 -120,645 L-100,695 C200,610 400,445 685,295 C995,130 1235,220 1570,115 Z"
+          fill="url(#wave-silver-crest)"
+        />
+        <path
+          d="M1620,-40 C1360,80 1140,145 860,65 L870,125 C1155,205 1390,135 1640,15 Z"
+          fill="url(#wave-silver-crest)"
+          opacity="0.85"
+        />
+      </g>
+    </svg>
+  </div>
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true"></div>
+        <div>
+          <div class="brand-title">credit-vintage-risk-engine</div>
+          <div class="brand-subtitle">Consumer Credit Warehouse, Monotonic WoE Scorecard &amp; Risk-Based Pricing</div>
+        </div>
+      </div>
+      <nav class="topbar-nav" aria-label="Primary">
+        <a class="nav-link" href="#vintage-roll">Vintage &amp; Roll-Rates</a>
+        <a class="nav-link" href="#scorecard">Scorecard</a>
+        <a class="nav-link" href="#unit-economics">Unit Economics</a>
+        <a class="nav-link" href="#warehouse-tests">SQL &amp; Tests</a>
+        <a class="nav-link" href="#methodology">Methodology</a>
+        <a
+          class="btn-repo"
+          href="https://github.com/TotoPalacios/credit-vintage-risk-engine"
+          target="_blank"
+          rel="noopener noreferrer"
+        >GitHub Repo</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="status-banner" class="loading-banner">
+      Loading verified repository snapshot from <code>data/showcase_snapshot.json</code>...
+    </div>
+
+    <section class="hero">
+      <div class="hero-copy">
+        <div class="hero-eyebrow">
+          <span>Static Precomputed Snapshot</span>
+          <span class="eyebrow-sep">-</span>
+          <span>No Clone Required</span>
+        </div>
+        <h1>Credit Vintage Risk &amp; Unit Economics Engine</h1>
+        <p>
+          End-to-end consumer credit risk warehouse in DuckDB, monotonic Weight of Evidence (WoE)
+          logistic scorecard, empirical EAD/LGD calibration, and survival-adjusted risk-based
+          pricing engine built on the Home Credit dataset. Every metric below comes directly from
+          repository artifacts (<code>README.md</code>, <code>notebooks/01_eda_validation.ipynb</code>,
+          <code>src/config.py</code>, and dashboard captures in <code>assets/</code>).
+        </p>
+      </div>
+      <div class="hero-meta-grid" id="hero-meta-grid">
+        <div class="meta-pill">
+          <div class="meta-pill-label">Monthly Loan Tape</div>
+          <div class="meta-pill-value num" id="meta-tape">--</div>
+        </div>
+        <div class="meta-pill">
+          <div class="meta-pill-label">Closed-End Loans</div>
+          <div class="meta-pill-value num" id="meta-loans">--</div>
+        </div>
+        <div class="meta-pill">
+          <div class="meta-pill-label">Holdout Test Split</div>
+          <div class="meta-pill-value num" id="meta-holdout">--</div>
+        </div>
+        <div class="meta-pill">
+          <div class="meta-pill-label">SQL &amp; Pytest Suite</div>
+          <div class="meta-pill-value num" id="meta-tests">--</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="control-bar" aria-label="Pricing policy preset selector">
+      <div class="control-group">
+        <span class="control-label">Active Pricing Policy</span>
+        <div class="scenario-segmented" id="policy-pills" role="tablist"></div>
+      </div>
+      <div class="control-hint" id="policy-hint">
+        Select a pricing policy preset to evaluate D1 (Prime) vs. D10 (Subprime) unit economics.
+      </div>
+    </section>
+
+    <section class="kpi-grid" aria-label="Key metrics">
+      <article class="kpi-card">
+        <div class="kpi-label">Test ROC-AUC / Gini</div>
+        <div class="kpi-value num" id="kpi-auc">--</div>
+        <div class="kpi-sub num" id="kpi-ks">Test KS: --</div>
+      </article>
+      <article class="kpi-card">
+        <div class="kpi-label">Brier / Cal. Slope</div>
+        <div class="kpi-value num" id="kpi-brier">--</div>
+        <div class="kpi-sub num" id="kpi-cal-int">Intercept: --</div>
+      </article>
+      <article class="kpi-card">
+        <div class="kpi-label">Bounded EAD / LGD</div>
+        <div class="kpi-value num" id="kpi-ead-lgd">--</div>
+        <div class="kpi-sub num" id="kpi-cal-sample">n = 196 defaulted cash loans</div>
+      </article>
+      <article class="kpi-card">
+        <div class="kpi-label">D1 Breakeven / Offered</div>
+        <div class="kpi-value num" id="kpi-d1-apr">--</div>
+        <div class="kpi-sub num" id="kpi-d1-profit">Funded Profit: --</div>
+      </article>
+      <article class="kpi-card">
+        <div class="kpi-label">D10 Breakeven / Offered</div>
+        <div class="kpi-value num" id="kpi-d10-apr">--</div>
+        <div class="kpi-sub" id="kpi-d10-status">Profitability status</div>
+      </article>
+    </section>
+
+    <!-- section 1: vintage loss curves & roll-rate matrix -->
+    <section class="section" id="vintage-roll">
+      <div class="section-header">
+        <h2>1. Vintage Loss Curves &amp; Roll-Rate Dynamics</h2>
+        <p>Right-censored MOB performance by APR tier (<code>mart_vintage</code>) and Markov delinquency transitions (<code>mart_roll_rates</code>).</p>
+      </div>
+
+      <div class="grid-2 section-gap">
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3 class="card-title">Vintage Curves by APR Tier (<span id="vintage-product-label">Cash Loans</span>)</h3>
+              <p class="card-subtitle">Verified DuckDB query output across MOB 3, 6, 12, and 24 (<code>notebooks/01_eda_validation.ipynb</code>).</p>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <div class="sub-segmented" id="vintage-product-toggle" role="tablist">
+                <button type="button" class="sub-btn active" data-product="Cash Loans">Cash Loans</button>
+                <button type="button" class="sub-btn" data-product="Consumer Loans">Consumer Loans</button>
+              </div>
+              <div class="sub-segmented" id="vintage-metric-toggle" role="tablist">
+                <button type="button" class="sub-btn active" data-metric="cum_30dpd_pct">30+ DPD</button>
+                <button type="button" class="sub-btn" data-metric="cum_default_pct">90+ Default</button>
+              </div>
+            </div>
+          </div>
+          <div class="chart-box">
+            <canvas id="chart-vintage"></canvas>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3 class="card-title">Monthly Markov Roll-Rate Matrix</h3>
+              <p class="card-subtitle" id="roll-subtitle">Transition probability (%) from status t to status t+1.</p>
+            </div>
+            <div class="sub-segmented" id="roll-mode-toggle" role="tablist">
+              <button type="button" class="sub-btn active" data-mode="cash_loans_attrition">Cash Loans (8-State)</button>
+              <button type="button" class="sub-btn" data-mode="full_portfolio">Full Portfolio (8.69M)</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="heatmap-table" id="table-roll-matrix"></table>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h3 class="card-title">The 30-Day Collections Cliff &amp; Cohort Vintage Capture</h3>
+            <p class="card-subtitle">Early delinquency (<code>DPD 1-30</code>) self-cures at 46.5%-53.4%, whereas <code>DPD 31-60</code> rolls sharply into <code>DPD 61-90</code> (35.9%-62.0%) and <code>Default 90+</code> (80.6%-89.9%).</p>
+          </div>
+          <span class="badge badge-info">assets/01-credit-vintage-roll-rate-analysis.png</span>
+        </div>
+        <div class="capture-frame">
+          <img
+            src="assets/01-credit-vintage-roll-rate-analysis.png"
+            alt="Streamlit dashboard view showing right-censored Cash Loans vintage curves by origination quarter Q-8 to Q-1 and the 8-state attrition-aware roll-rate matrix"
+          />
+        </div>
+      </div>
+    </section>
+
+    <!-- section 2: monotonic WoE scorecard & calibration -->
+    <section class="section" id="scorecard">
+      <div class="section-header">
+        <h2>2. Monotonic WoE Credit Scorecard &amp; Calibration</h2>
+        <p>Out-of-sample discrimination and calibration on 55,644 holdout borrowers (<code>src/scorecard.py</code>, <code>sql/04_scoring_features.sql</code>).</p>
+      </div>
+
+      <div class="grid-2 section-gap">
+        <div class="card">
+          <h3 class="card-title">Out-of-Sample Calibration Anchors (D1 vs. Portfolio vs. D10)</h3>
+          <p class="card-subtitle">Verified predicted PD vs. realized default rate from <code>README.md</code> and <code>mart_scoring_dataset</code> (278,220 cash loan apps, 8.35% base rate).</p>
+          <div class="chart-box">
+            <canvas id="chart-calibration"></canvas>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 class="card-title">Scoring Dataset Coverage &amp; Delinquency Linkage</h3>
+          <p class="card-subtitle">Verified DuckDB outputs from <code>notebooks/01_eda_validation.ipynb</code> and <code>src/scorecard.py</code> feature selection gates.</p>
+          <div class="table-wrap" style="margin-bottom:16px;">
+            <table class="compact-table">
+              <thead>
+                <tr>
+                  <th>Product</th>
+                  <th class="right">Apps</th>
+                  <th class="right">Default</th>
+                  <th class="right">Prior Hist.</th>
+                  <th class="right">Prior 30+ Def.</th>
+                </tr>
+              </thead>
+              <tbody id="table-app-linkage"></tbody>
+            </table>
+          </div>
+          <div class="table-wrap">
+            <table class="compact-table">
+              <thead>
+                <tr>
+                  <th>Selection Gate</th>
+                  <th>Enforcement Rule (src/scorecard.py)</th>
+                </tr>
+              </thead>
+              <tbody id="table-scorecard-gates"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h3 class="card-title">Full 10-Decile Calibration &amp; Score Separation Capture</h3>
+            <p class="card-subtitle">Holdout test split (55,644 borrowers, PDO = 20, Base Score = 600). Run <code>python scripts/export_showcase_data.py</code> with a built DuckDB warehouse to populate live interactive decile bars.</p>
+          </div>
+          <span class="badge badge-info">assets/02-credit-scorecard-calibration.png</span>
+        </div>
+        <div class="capture-frame">
+          <img
+            src="assets/02-credit-scorecard-calibration.png"
+            alt="Streamlit dashboard view showing Test ROC-AUC 0.7380, Gini 0.4760, KS 0.3503, Brier 0.0712, D1 to D10 predicted PD vs actual default rate, and credit score separation histogram"
+          />
+        </div>
+      </div>
+    </section>
+
+    <!-- section 3: unit economics & interactive pricing simulator -->
+    <section class="section" id="unit-economics">
+      <div class="section-header">
+        <h2>3. Unit Economics &amp; Interactive Pricing Policy Explorer</h2>
+        <p>Exact <code>src/economics.py</code> and <code>src/simulator.py</code> equations evaluated live on verified D1 and D10 benchmarks (native currency units <code>$</code>, not USD).</p>
+      </div>
+
+      <div class="card section-gap">
+        <div class="card-head">
+          <div>
+            <h3 class="card-title">Live Policy Parameter Controls (Synced with Active Preset)</h3>
+            <p class="card-subtitle">Adjust underwriting and pricing assumptions to inspect breakeven APR, take-up decay, adverse-selection PD uplift, and funded net profit per loan.</p>
+          </div>
+          <div class="sub-segmented" id="pricing-mode-toggle" role="tablist">
+            <button type="button" class="sub-btn active" data-pmode="Flat Market APR">Flat Market APR</button>
+            <button type="button" class="sub-btn" data-pmode="Risk-Based Pricing (Target Margin)">Risk-Based Pricing</button>
+          </div>
+        </div>
+
+        <div class="slider-grid">
+          <div class="slider-item">
+            <div class="slider-top">
+              <span class="slider-name">Base / Flat APR</span>
+              <span class="slider-val num" id="val-base-apr">32.0%</span>
+            </div>
+            <input type="range" id="slider-base-apr" min="15" max="55" step="1" value="32" />
+          </div>
+          <div class="slider-item">
+            <div class="slider-top">
+              <span class="slider-name">Cost of Funds</span>
+              <span class="slider-val num" id="val-cof">8.0%</span>
+            </div>
+            <input type="range" id="slider-cof" min="4" max="25" step="0.5" value="8" />
+          </div>
+          <div class="slider-item">
+            <div class="slider-top">
+              <span class="slider-name">Operating Expense</span>
+              <span class="slider-val num" id="val-opex">3.0%</span>
+            </div>
+            <input type="range" id="slider-opex" min="1" max="10" step="0.5" value="3" />
+          </div>
+          <div class="slider-item" id="wrap-target-margin">
+            <div class="slider-top">
+              <span class="slider-name">RBP Target Margin</span>
+              <span class="slider-val num" id="val-margin">8.0%</span>
+            </div>
+            <input type="range" id="slider-margin" min="2" max="20" step="0.5" value="8" />
+          </div>
+          <div class="slider-item" id="wrap-max-cap">
+            <div class="slider-top">
+              <span class="slider-name">Max APR Cap</span>
+              <span class="slider-val num" id="val-cap">55.0%</span>
+            </div>
+            <input type="range" id="slider-cap" min="30" max="80" step="1" value="55" />
+          </div>
+          <div class="slider-item" id="wrap-elasticity">
+            <div class="slider-top">
+              <span class="slider-name">Price Elasticity (beta)</span>
+              <span class="slider-val num" id="val-elast">4.0</span>
+            </div>
+            <input type="range" id="slider-elast" min="0" max="10" step="0.5" value="4" />
+          </div>
+          <div class="slider-item" id="wrap-adverse">
+            <div class="slider-top">
+              <span class="slider-name">Adverse Selection (alpha)</span>
+              <span class="slider-val num" id="val-adverse">1.50</span>
+            </div>
+            <input type="range" id="slider-adverse" min="0" max="4" step="0.25" value="1.5" />
+          </div>
+          <div class="slider-item">
+            <div class="slider-top">
+              <span class="slider-name">Interest Survival Share</span>
+              <span class="slider-val num" id="val-survival">35.0%</span>
+            </div>
+            <div style="font-size:11px;color:var(--text-muted);margin-top:4px;">
+              Fixed from <code>src/config.py</code> (50% EAD, 85% LGD)
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-2 section-gap">
+        <div class="card">
+          <h3 class="card-title">Breakeven APR vs. Offered APR by Risk Tier</h3>
+          <p class="card-subtitle">Active policy comparison across verified D1 (Prime) and D10 (Subprime) borrower profiles.</p>
+          <div class="chart-box">
+            <canvas id="chart-apr-comparison"></canvas>
+          </div>
+        </div>
+        <div class="card">
+          <h3 class="card-title">Expected Loss vs. Funded Net Profit per Loan</h3>
+          <p class="card-subtitle">Per-loan expected loss and take-up-weighted net profit ($k native currency units).</p>
+          <div class="chart-box">
+            <canvas id="chart-profit-el"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <div class="card section-gap">
+        <h3 class="card-title">Active Policy Unit Economics Breakdown</h3>
+        <p class="card-subtitle">Computed dynamically via the exact <code>compute_unit_economics</code> and <code>simulate_policy</code> formulas on verified D1/D10 anchors (24-month term, 50.0% EAD, 85.0% LGD).</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Risk Tier</th>
+                <th class="right">Avg Loan</th>
+                <th class="right">Base PD</th>
+                <th class="right">Effective PD</th>
+                <th class="right">Breakeven APR</th>
+                <th class="right">Offered APR</th>
+                <th class="right">Take-Up</th>
+                <th class="right">Expected Loss</th>
+                <th class="right">Funded Profit / Loan</th>
+              </tr>
+            </thead>
+            <tbody id="table-unit-econ"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h3 class="card-title">Full 10-Decile Portfolio Profit &amp; Breakeven APR Capture</h3>
+            <p class="card-subtitle">Streamlit dashboard output across all 55,644 holdout borrowers under active cutoff and pricing settings.</p>
+          </div>
+          <span class="badge badge-info">assets/03-credit-unit-economics-cutoff-simulator.png</span>
+        </div>
+        <div class="capture-frame">
+          <img
+            src="assets/03-credit-unit-economics-cutoff-simulator.png"
+            alt="Streamlit dashboard view showing Expected Funded Net Profit in millions versus Breakeven APR across risk deciles D1 through D10"
+          />
+        </div>
+      </div>
+    </section>
+
+    <!-- section 4: SQL warehouse lineage & automated test suite -->
+    <section class="section" id="warehouse-tests">
+      <div class="section-header">
+        <h2>4. DuckDB SQL Warehouse Lineage &amp; Test Suite</h2>
+        <p>10 modular SQL scripts (<code>sql/01_staging.sql</code> through <code>sql/10_dashboard_roll_rates.sql</code>) and 6 automated pytest invariant checks.</p>
+      </div>
+
+      <div class="card section-gap">
+        <h3 class="card-title">Analytical SQL Warehouse Pipeline (10 Scripts)</h3>
+        <p class="card-subtitle">Processes 25M+ raw Home Credit rows into 9.59M monthly loan-tape snapshots and downstream scoring/serving marts.</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Script</th>
+                <th>Stage</th>
+                <th>Outputs</th>
+                <th class="right">Lines</th>
+                <th>Role in Pipeline</th>
+              </tr>
+            </thead>
+            <tbody id="table-sql-lineage"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="grid-2 section-gap">
+        <div class="card">
+          <h3 class="card-title">Empirical EAD &amp; LGD Prudential Guardrails</h3>
+          <p class="card-subtitle">Calibrated from <code>sql/05_empirical_lgd_ead.sql</code> (<code>n = 196</code> defaulted cash loans) and bounded via <code>src/config.py</code>.</p>
+          <div class="table-wrap">
+            <table class="compact-table">
+              <thead>
+                <tr>
+                  <th>Parameter</th>
+                  <th class="right">Raw</th>
+                  <th class="right">Bounds</th>
+                  <th class="right">Deployed</th>
+                </tr>
+              </thead>
+              <tbody id="table-guardrails"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 class="card-title">Scorecard Candidate Feature Pool (21 Features)</h3>
+          <p class="card-subtitle">19 numeric and 2 categorical origination/behavioral predictors defined in <code>src/scorecard.py</code>.</p>
+          <div class="chip-list" id="feature-chips"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 class="card-title">Automated Pytest Invariants (<code>tests/test_credit_risk.py</code>)</h3>
+        <p class="card-subtitle" id="test-suite-note">Financial accounting identities, scorecard monotonicity, and SQL mart invariants.</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Test Function</th>
+                <th>Scope</th>
+                <th>Verification</th>
+              </tr>
+            </thead>
+            <tbody id="table-tests"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- section 5: methodology & limitations -->
+    <section class="section" id="methodology">
+      <div class="section-header">
+        <h2>5. Methodology, Assumptions &amp; Dataset Limitations</h2>
+        <p>Transparent scope boundaries for credit risk, pricing, and analytics reviewers.</p>
+      </div>
+
+      <div class="note-grid">
+        <article class="note-card">
+          <h3>Currency Units &amp; EAD/LGD Calibration</h3>
+          <ul>
+            <li><strong>Native Currency Units:</strong> All monetary figures (<code>$</code>) reflect Home Credit's anonymized native currency units rather than USD.</li>
+            <li><strong>French Amortization EAD:</strong> Exposure at Default is estimated via present value of remaining scheduled installments in <code>sql/02_loan_tape.sql</code>.</li>
+            <li><strong>Small-Sample Guardrails:</strong> Only <code>n = 196</code> defaulted cash loans exist in the historical installment sample; raw estimates (<code>32.16%</code> EAD, <code>85.23%</code> LGD) are prudentially bounded to <code>50.0%</code> EAD and <code>85.0%</code> LGD.</li>
+          </ul>
+        </article>
+        <article class="note-card">
+          <h3>Scorecard Design &amp; Validation Scope</h3>
+          <ul>
+            <li><strong>Monotonic WoE Pipeline:</strong> Candidate features (19 numeric, 2 categorical in <code>src/scorecard.py</code>) pass train-only monotonic quantile binning, <code>IV &gt;= 0.02</code>, <code>VIF &lt;= 5.0</code>, and sign-reversal checks.</li>
+            <li><strong>No Out-of-Time (OOT) Split:</strong> Because <code>application_train.csv</code> lacks origination timestamps, validation uses a stratified 80/20 train/test split (55,644 holdout borrowers).</li>
+            <li><strong>Snapshot Alignment:</strong> Latest <code>README.md</code> calibration metrics report Brier <code>0.0707</code> (slope <code>1.0314</code>, intercept <code>0.0625</code>); the captured dashboard image shows <code>0.7380</code> ROC-AUC, <code>0.4760</code> Gini, and <code>0.3503</code> KS.</li>
+          </ul>
+        </article>
+        <article class="note-card">
+          <h3>Pricing Friction &amp; Zero-Clone Caveats</h3>
+          <ul>
+            <li><strong>Stylized Friction Parameters:</strong> Price elasticity (<code>beta = 4.0</code>) and adverse selection (<code>alpha = 1.5</code>) are scenario parameters rather than empirically estimated coefficients, as Home Credit lacks offer-acceptance logs.</li>
+            <li><strong>Static Snapshot Architecture:</strong> This GitHub Pages site loads precomputed verified outputs from <code>docs/data/showcase_snapshot.json</code> with zero backend or Kaggle download required.</li>
+            <li><strong>Full Local Simulator:</strong> For live 55,644-borrower score-cutoff optimization and full 10-decile filtering, run <code>python -m src.run_pipeline</code> and <code>streamlit run app.py</code> locally.</li>
+          </ul>
+        </article>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <div>credit-vintage-risk-engine - Static GitHub Pages Showcase</div>
+      <div>
+        Source: <a href="https://github.com/TotoPalacios/credit-vintage-risk-engine" target="_blank" rel="noopener noreferrer">github.com/TotoPalacios/credit-vintage-risk-engine</a>
+      </div>
+    </footer>
+  </main>
+</body>
+</html>

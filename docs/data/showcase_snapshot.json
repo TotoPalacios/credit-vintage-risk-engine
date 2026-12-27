@@ -1,0 +1,816 @@
+{
+  "schema_version": "1.0.0",
+  "data_mode": "repo_artifacts",
+  "meta": {
+    "project": "credit-vintage-risk-engine",
+    "repo_url": "https://github.com/TotoPalacios/credit-vintage-risk-engine",
+    "warehouse": {
+      "monthly_snapshots": 9590000,
+      "monthly_snapshots_label": "9.59M",
+      "closed_end_loans": 896019,
+      "max_mob": 36,
+      "raw_rows_label": "25M+",
+      "cash_loan_applications": 278220,
+      "holdout_test_borrowers": 55644,
+      "train_test_split": "80/20 Stratified"
+    },
+    "config": {
+      "cost_of_funds_pct": 8.0,
+      "opex_rate_pct": 3.0,
+      "market_apr_pct": 32.0,
+      "target_margin_pct": 8.0,
+      "max_apr_cap_pct": 55.0,
+      "interest_survival_share": 0.35,
+      "price_elasticity": 4.0,
+      "min_take_up": 0.15,
+      "adverse_selection_factor": 1.5,
+      "min_iv": 0.02,
+      "min_score_cutoff": 560,
+      "ead_bounds_pct": [
+        50.0,
+        90.0
+      ],
+      "lgd_bounds_pct": [
+        55.0,
+        85.0
+      ]
+    },
+    "calibration_sample": {
+      "defaulted_cash_loans": 196,
+      "raw_ead_pct": 32.16,
+      "bounded_ead_pct": 50.0,
+      "raw_lgd_pct": 85.23,
+      "bounded_lgd_pct": 85.0
+    },
+    "assets": [
+      "assets/01-credit-vintage-roll-rate-analysis.png",
+      "assets/02-credit-scorecard-calibration.png",
+      "assets/03-credit-unit-economics-cutoff-simulator.png"
+    ],
+    "test_suite": {
+      "total_tests": 6,
+      "unit_tests": 5,
+      "sql_invariant_tests": 1,
+      "test_file": "tests/test_credit_risk.py",
+      "tests": [
+        {
+          "name": "test_breakeven_apr_yields_zero_expected_profit",
+          "scope": "Unit / Financial Invariant",
+          "requires_duckdb": false,
+          "description": "Verifies exact accounting identity: setting offered APR equal to breakeven APR yields zero expected net profit."
+        },
+        {
+          "name": "test_higher_pd_reduces_interest_survival_and_profit",
+          "scope": "Unit / Financial Invariant",
+          "requires_duckdb": false,
+          "description": "Confirms higher PD monotonically reduces interest survival factor and expected net profit."
+        },
+        {
+          "name": "test_risk_based_pricing_cap_elasticity_and_adverse_selection",
+          "scope": "Unit / Financial Invariant",
+          "requires_duckdb": false,
+          "description": "Validates APR cap enforcement, take-up decay below 100%, and adverse-selection PD uplift under RBP."
+        },
+        {
+          "name": "test_scorecard_metrics_perfect_separation",
+          "scope": "Unit / Financial Invariant",
+          "requires_duckdb": false,
+          "description": "Checks KS, ROC-AUC, Gini, and Brier score calculation on a synthetic perfect-separation benchmark."
+        },
+        {
+          "name": "test_woe_binning_enforces_monotonicity",
+          "scope": "Unit / Financial Invariant",
+          "requires_duckdb": false,
+          "description": "Verifies fit_woe_binning enforces monotonic Weight of Evidence bins without target leakage."
+        },
+        {
+          "name": "test_sql_mart_invariants",
+          "scope": "SQL Warehouse Marts",
+          "requires_duckdb": true,
+          "description": "Validates DuckDB mart invariants: roll-rate rows sum to 100%, EAD default >= net loss, monotonic vintage curves, and zero non-default EAD."
+        }
+      ],
+      "note": "6 automated pytest checks in tests/test_credit_risk.py covering breakeven APR accounting identity, PD-to-profit monotonicity, RBP caps/elasticity/adverse selection, scorecard KS/AUC/Gini/Brier verification, monotonic WoE binning, and 4 DuckDB SQL mart invariants."
+    }
+  },
+  "vintage": {
+    "source": "notebooks/01_eda_validation.ipynb (mart_vintage DuckDB query output)",
+    "by_tier": [
+      {
+        "contract_type": "Cash Loans",
+        "pricing_tier": "Low APR Tier",
+        "mob": 3,
+        "total_loans": 14923,
+        "cum_30dpd_pct": 0.0,
+        "cum_default_pct": 0.0,
+        "cum_ead_loss_pct": 0.0
+      },
+      {
+        "contract_type": "Cash Loans",
+        "pricing_tier": "Low APR Tier",
+        "mob": 6,
+        "total_loans": 13835,
+        "cum_30dpd_pct": 0.01,
+        "cum_default_pct": 0.0,
+        "cum_ead_loss_pct": 0.0
+      },
+      {
+        "contract_type": "Cash Loans",
+        "pricing_tier": "Low APR Tier",
+        "mob": 12,
+        "total_loans": 7095,
+        "cum_30dpd_pct": 0.06,
+        "cum_default_pct": 0.0,
+        "cum_ead_loss_pct": 0.0
+      },
+      {
+        "contract_type": "Cash Loans",
+        "pricing_tier": "Low APR Tier",
+        "mob": 24,
+        "total_loans": 2552,
+        "cum_30dpd_pct": 0.12,
+        "cum_default_pct": 0.0,
+        "cum_ead_loss_pct": 0.0
+      },
+      {
+        "contract_type": "Cash Loans",
+        "pricing_tier": "Mid APR Tier",
+        "mob": 3,
+        "total_loans": 146955,
+        "cum_30dpd_pct": 0.01,
+        "cum_default_pct": 0.0,
+        "cum_ead_loss_pct": 0.0
+      },
+      {
+        "contract_type": "Cash Loans",
+        "pricing_tier": "Mid APR Tier",
+        "mob": 6,
+        "total_loans": 141535,
+        "cum_30dpd_pct": 0.05,
+        "cum_default_pct": 0.0,
+        "cum_ead_loss_pct": 0.0
+      },
+      {
+        "contract_type": "Cash Loans",
+        "pricing_tier": "Mid APR Tier",
+        "mob": 12,
+        "total_loans": 120280,
+        "cum_30dpd_pct": 0.11,
+        "cum_default_pct": 0.02,
+        "cum_ead_loss_pct": 0.001
+      },
+      {
+        "contract_type": "Cash Loans",
+        "pricing_tier": "Mid APR Tier",
+        "mob": 24,
+        "total_loans": 70232,
+        "cum_30dpd_pct": 0.21,
+        "cum_default_pct": 0.07,
+        "cum_ead_loss_pct": 0.003
+      },
+      {
+        "contract_type": "Cash Loans",
+        "pricing_tier": "High APR Tier",
+        "mob": 3,
+        "total_loans": 125089,
+        "cum_30dpd_pct": 0.03,
+        "cum_default_pct": 0.0,
+        "cum_ead_loss_pct": 0.0
+      },
+      {
+        "contract_type": "Cash Loans",
+        "pricing_tier": "High APR Tier",
+        "mob": 6,
+        "total_loans": 122539,
+        "cum_30dpd_pct": 0.08,
+        "cum_default_pct": 0.0,
+        "cum_ead_loss_pct": 0.0
+      },
+      {
+        "contract_type": "Cash Loans",
+        "pricing_tier": "High APR Tier",
+        "mob": 12,
+        "total_loans": 113665,
+        "cum_30dpd_pct": 0.23,
+        "cum_default_pct": 0.04,
+        "cum_ead_loss_pct": 0.001
+      },
+      {
+        "contract_type": "Cash Loans",
+        "pricing_tier": "High APR Tier",
+        "mob": 24,
+        "total_loans": 78449,
+        "cum_30dpd_pct": 0.5,
+        "cum_default_pct": 0.17,
+        "cum_ead_loss_pct": 0.001
+      },
+      {
+        "contract_type": "Consumer Loans",
+        "pricing_tier": "Low APR Tier",
+        "mob": 3,
+        "total_loans": 150679,
+        "cum_30dpd_pct": 0.02,
+        "cum_default_pct": 0.0,
+        "cum_ead_loss_pct": 0.0
+      },
+      {
+        "contract_type": "Consumer Loans",
+        "pricing_tier": "Low APR Tier",
+        "mob": 6,
+        "total_loans": 148496,
+        "cum_30dpd_pct": 0.08,
+        "cum_default_pct": 0.0,
+        "cum_ead_loss_pct": 0.0
+      },
+      {
+        "contract_type": "Consumer Loans",
+        "pricing_tier": "Low APR Tier",
+        "mob": 12,
+        "total_loans": 134614,
+        "cum_30dpd_pct": 0.43,
+        "cum_default_pct": 0.1,
+        "cum_ead_loss_pct": 0.0
+      },
+      {
+        "contract_type": "Consumer Loans",
+        "pricing_tier": "Low APR Tier",
+        "mob": 24,
+        "total_loans": 90045,
+        "cum_30dpd_pct": 0.74,
+        "cum_default_pct": 0.42,
+        "cum_ead_loss_pct": 0.001
+      },
+      {
+        "contract_type": "Consumer Loans",
+        "pricing_tier": "Mid APR Tier",
+        "mob": 3,
+        "total_loans": 194800,
+        "cum_30dpd_pct": 0.01,
+        "cum_default_pct": 0.0,
+        "cum_ead_loss_pct": 0.0
+      },
+      {
+        "contract_type": "Consumer Loans",
+        "pricing_tier": "Mid APR Tier",
+        "mob": 6,
+        "total_loans": 182364,
+        "cum_30dpd_pct": 0.07,
+        "cum_default_pct": 0.01,
+        "cum_ead_loss_pct": 0.0
+      },
+      {
+        "contract_type": "Consumer Loans",
+        "pricing_tier": "Mid APR Tier",
+        "mob": 12,
+        "total_loans": 150130,
+        "cum_30dpd_pct": 0.34,
+        "cum_default_pct": 0.15,
+        "cum_ead_loss_pct": 0.001
+      },
+      {
+        "contract_type": "Consumer Loans",
+        "pricing_tier": "Mid APR Tier",
+        "mob": 24,
+        "total_loans": 94102,
+        "cum_30dpd_pct": 0.71,
+        "cum_default_pct": 0.48,
+        "cum_ead_loss_pct": 0.001
+      },
+      {
+        "contract_type": "Consumer Loans",
+        "pricing_tier": "High APR Tier",
+        "mob": 3,
+        "total_loans": 255593,
+        "cum_30dpd_pct": 0.05,
+        "cum_default_pct": 0.0,
+        "cum_ead_loss_pct": 0.0
+      },
+      {
+        "contract_type": "Consumer Loans",
+        "pricing_tier": "High APR Tier",
+        "mob": 6,
+        "total_loans": 250807,
+        "cum_30dpd_pct": 0.25,
+        "cum_default_pct": 0.01,
+        "cum_ead_loss_pct": 0.0
+      },
+      {
+        "contract_type": "Consumer Loans",
+        "pricing_tier": "High APR Tier",
+        "mob": 12,
+        "total_loans": 239462,
+        "cum_30dpd_pct": 1.48,
+        "cum_default_pct": 0.6,
+        "cum_ead_loss_pct": 0.0
+      },
+      {
+        "contract_type": "Consumer Loans",
+        "pricing_tier": "High APR Tier",
+        "mob": 24,
+        "total_loans": 216312,
+        "cum_30dpd_pct": 1.94,
+        "cum_default_pct": 1.25,
+        "cum_ead_loss_pct": 0.0
+      }
+    ]
+  },
+  "roll_rates": {
+    "cash_loans_attrition": {
+      "source": "assets/01-credit-vintage-roll-rate-analysis.png (mart_roll_rates, Cash Loans - All Tiers)",
+      "rows": [
+        "Current",
+        "DPD 1-30",
+        "DPD 31-60",
+        "DPD 61-90",
+        "Default 90+"
+      ],
+      "cols": [
+        "Current",
+        "DPD 1-30",
+        "DPD 31-60",
+        "DPD 61-90",
+        "Default 90+",
+        "Paid Off",
+        "Write-Off Exit",
+        "Attrited Exit"
+      ],
+      "values": [
+        [
+          91.8,
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          6.3,
+          0.0,
+          0.9
+        ],
+        [
+          53.4,
+          39.0,
+          1.4,
+          0.0,
+          0.0,
+          5.9,
+          0.0,
+          0.3
+        ],
+        [
+          23.1,
+          23.0,
+          9.1,
+          35.9,
+          0.4,
+          6.8,
+          0.0,
+          1.6
+        ],
+        [
+          5.6,
+          3.0,
+          3.0,
+          1.5,
+          80.6,
+          4.9,
+          0.0,
+          1.5
+        ],
+        [
+          2.1,
+          0.1,
+          0.0,
+          0.1,
+          91.2,
+          5.5,
+          1.0,
+          0.0
+        ]
+      ]
+    },
+    "full_portfolio": {
+      "source": "notebooks/01_eda_validation.ipynb (mart_roll_rates full portfolio DuckDB query)",
+      "total_transitions": 8683902,
+      "rows": [
+        "Current",
+        "DPD 1-30",
+        "DPD 31-60",
+        "DPD 61-90",
+        "Default 90+"
+      ],
+      "cols": [
+        "Current",
+        "DPD 1-30",
+        "DPD 31-60",
+        "DPD 61-90",
+        "Default 90+",
+        "Paid Off"
+      ],
+      "values": [
+        [
+          91.28,
+          1.09,
+          0.0,
+          0.0,
+          0.0,
+          7.62
+        ],
+        [
+          46.5,
+          40.12,
+          4.13,
+          0.06,
+          0.06,
+          9.13
+        ],
+        [
+          13.43,
+          8.92,
+          3.84,
+          61.98,
+          1.05,
+          10.78
+        ],
+        [
+          3.74,
+          0.3,
+          0.3,
+          0.53,
+          89.85,
+          5.29
+        ],
+        [
+          3.04,
+          0.01,
+          0.0,
+          0.0,
+          93.48,
+          3.47
+        ]
+      ]
+    }
+  },
+  "scorecard": {
+    "holdout_borrowers": 55644,
+    "scoring_dataset": {
+      "total_rows": 278220,
+      "unique_borrowers": 278220,
+      "default_rate_pct": 8.35,
+      "ext_source_2_coverage_pct": 99.8,
+      "ext_source_3_coverage_pct": 80.4,
+      "has_prior_loans_pct": 93.6
+    },
+    "application_linkage": [
+      {
+        "contract_type": "Cash Loans",
+        "total_apps": 278232,
+        "default_rate_pct": 8.35,
+        "apps_with_prior_history": 260425,
+        "default_rate_if_prior_30dpd_pct": 11.04
+      },
+      {
+        "contract_type": "Revolving Loans",
+        "total_apps": 29279,
+        "default_rate_pct": 5.48,
+        "apps_with_prior_history": 26290,
+        "default_rate_if_prior_30dpd_pct": 4.24
+      }
+    ],
+    "metrics_latest_readme": {
+      "source": "README.md Key Findings",
+      "brier_score": 0.0707,
+      "cal_slope": 1.0314,
+      "cal_intercept": 0.0625,
+      "d1_pred_pd_pct": 1.51,
+      "d1_actual_default_pct": 1.64,
+      "d10_pred_pd_pct": 25.8,
+      "d10_actual_default_pct": 26.16
+    },
+    "metrics_dashboard_capture": {
+      "source": "assets/02-credit-scorecard-calibration.png",
+      "roc_auc": 0.738,
+      "gini": 0.476,
+      "ks": 0.3503,
+      "brier_score": 0.0712,
+      "cal_slope": 0.99,
+      "cal_intercept": -0.021
+    },
+    "feature_pipeline": {
+      "numeric_count": 19,
+      "categorical_count": 2,
+      "total_candidates": 21,
+      "numeric_features": [
+        "amt_income_total",
+        "amt_credit",
+        "amt_annuity",
+        "credit_to_income",
+        "annuity_to_income",
+        "credit_to_goods_ratio",
+        "age_years",
+        "years_employed",
+        "ext_source_1",
+        "ext_source_2",
+        "ext_source_3",
+        "prior_loans_count",
+        "prior_avg_credit",
+        "prior_avg_apr",
+        "prior_max_apr",
+        "prior_max_dpd",
+        "prior_ever_30dpd",
+        "prior_ever_90dpd",
+        "prior_paid_off_ratio"
+      ],
+      "categorical_features": [
+        "education_type",
+        "income_type"
+      ],
+      "gates": [
+        {
+          "step": "1. Monotonic WoE Binning",
+          "rule": "Train-only quantile cuts reduced until non-missing bins are strictly monotonic"
+        },
+        {
+          "step": "2. Predictive Power Filter",
+          "rule": "Information Value (IV) >= 0.02"
+        },
+        {
+          "step": "3. Collinearity Pruning",
+          "rule": "Iterative Variance Inflation Factor (VIF) <= 5.0"
+        },
+        {
+          "step": "4. Sign-Reversal Audit",
+          "rule": "Drop features whose logistic coefficient flips sign relative to WoE"
+        },
+        {
+          "step": "5. Banking Score Scaling",
+          "rule": "PDO = 20, Base Score = 600 at 50:1 odds"
+        }
+      ]
+    },
+    "deciles": []
+  },
+  "unit_economics": {
+    "verified_tiers": [
+      {
+        "risk_decile": "D1 (Lowest Risk)",
+        "pred_pd_pct": 1.51,
+        "actual_default_pct": 1.64,
+        "avg_loan": 761700.0,
+        "avg_el": 4855.0,
+        "breakeven_apr_pct": 11.7,
+        "est_term_months": 24,
+        "source": "README.md Key Findings (55,644-borrower holdout test split)"
+      },
+      {
+        "risk_decile": "D10 (Highest Risk)",
+        "pred_pd_pct": 25.8,
+        "actual_default_pct": 26.16,
+        "avg_loan": 518700.0,
+        "avg_el": 56329.0,
+        "breakeven_apr_pct": 25.7,
+        "est_term_months": 24,
+        "source": "README.md Key Findings (55,644-borrower holdout test split)"
+      }
+    ],
+    "policy_presets": [
+      {
+        "id": "baseline_flat",
+        "label": "Baseline Flat 32% APR",
+        "pricing_mode": "Flat Market APR",
+        "base_apr_pct": 32.0,
+        "target_margin_pct": 8.0,
+        "cost_of_funds_pct": 8.0,
+        "opex_pct": 3.0,
+        "max_apr_cap_pct": 55.0,
+        "price_elasticity": 4.0,
+        "adverse_selection": 1.5,
+        "hint": "Default src/config.py settings: Flat 32.0% APR, 8.0% Cost of Funds, 3.0% Opex, 50.0% EAD, 85.0% LGD.",
+        "tier_results": [
+          {
+            "tier": "D1 (Lowest Risk)",
+            "amt_credit": 761700.0,
+            "est_term_months": 24,
+            "base_pd_pct": 1.51,
+            "effective_pd_pct": 1.51,
+            "breakeven_apr_pct": 11.73,
+            "offered_apr_pct": 32.0,
+            "take_up_pct": 100.0,
+            "expected_loss": 4855.0,
+            "expected_net_profit": 159274.85,
+            "funded_expected_profit": 159274.85
+          },
+          {
+            "tier": "D10 (Highest Risk)",
+            "amt_credit": 518700.0,
+            "est_term_months": 24,
+            "base_pd_pct": 25.8,
+            "effective_pd_pct": 25.8,
+            "breakeven_apr_pct": 25.74,
+            "offered_apr_pct": 32.0,
+            "take_up_pct": 100.0,
+            "expected_loss": 56329.0,
+            "expected_net_profit": 28141.3,
+            "funded_expected_profit": 28141.3
+          }
+        ]
+      },
+      {
+        "id": "stressed_flat",
+        "label": "Stressed 22% CoF (Flat)",
+        "pricing_mode": "Flat Market APR",
+        "base_apr_pct": 32.0,
+        "target_margin_pct": 8.0,
+        "cost_of_funds_pct": 22.0,
+        "opex_pct": 3.0,
+        "max_apr_cap_pct": 55.0,
+        "price_elasticity": 4.0,
+        "adverse_selection": 1.5,
+        "hint": "Funding shock scenario from src/simulator.py (22.0% Cost of Funds) under rigid Flat 32.0% APR pricing.",
+        "tier_results": [
+          {
+            "tier": "D1 (Lowest Risk)",
+            "amt_credit": 761700.0,
+            "est_term_months": 24,
+            "base_pd_pct": 1.51,
+            "effective_pd_pct": 1.51,
+            "breakeven_apr_pct": 25.87,
+            "offered_apr_pct": 32.0,
+            "take_up_pct": 100.0,
+            "expected_loss": 4855.0,
+            "expected_net_profit": 48193.6,
+            "funded_expected_profit": 48193.6
+          },
+          {
+            "tier": "D10 (Highest Risk)",
+            "amt_credit": 518700.0,
+            "est_term_months": 24,
+            "base_pd_pct": 25.8,
+            "effective_pd_pct": 25.8,
+            "breakeven_apr_pct": 42.56,
+            "offered_apr_pct": 32.0,
+            "take_up_pct": 100.0,
+            "expected_loss": 56329.0,
+            "expected_net_profit": -47502.45,
+            "funded_expected_profit": -47502.45
+          }
+        ]
+      },
+      {
+        "id": "stressed_rbp",
+        "label": "Stressed 22% CoF (RBP)",
+        "pricing_mode": "Risk-Based Pricing (Target Margin)",
+        "base_apr_pct": 32.0,
+        "target_margin_pct": 8.0,
+        "cost_of_funds_pct": 22.0,
+        "opex_pct": 3.0,
+        "max_apr_cap_pct": 55.0,
+        "price_elasticity": 4.0,
+        "adverse_selection": 1.5,
+        "hint": "Exact src/simulator.py __main__ stress test: 22.0% CoF with Risk-Based Pricing (8% target margin, 55% APR cap, elasticity 4.0, adverse selection 1.5).",
+        "tier_results": [
+          {
+            "tier": "D1 (Lowest Risk)",
+            "amt_credit": 761700.0,
+            "est_term_months": 24,
+            "base_pd_pct": 1.51,
+            "effective_pd_pct": 1.55,
+            "breakeven_apr_pct": 25.87,
+            "offered_apr_pct": 33.87,
+            "take_up_pct": 92.8,
+            "expected_loss": 4990.87,
+            "expected_net_profit": 62642.31,
+            "funded_expected_profit": 58137.46
+          },
+          {
+            "tier": "D10 (Highest Risk)",
+            "amt_credit": 518700.0,
+            "est_term_months": 24,
+            "base_pd_pct": 25.8,
+            "effective_pd_pct": 32.98,
+            "breakeven_apr_pct": 42.56,
+            "offered_apr_pct": 50.56,
+            "take_up_pct": 47.6,
+            "expected_loss": 72013.61,
+            "expected_net_profit": 7534.42,
+            "funded_expected_profit": 3585.72
+          }
+        ]
+      },
+      {
+        "id": "competitive_prime",
+        "label": "Competitive 24% APR",
+        "pricing_mode": "Flat Market APR",
+        "base_apr_pct": 24.0,
+        "target_margin_pct": 8.0,
+        "cost_of_funds_pct": 8.0,
+        "opex_pct": 3.0,
+        "max_apr_cap_pct": 55.0,
+        "price_elasticity": 4.0,
+        "adverse_selection": 1.5,
+        "hint": "Rate-compression stress (24.0% Flat APR at 8.0% CoF, 3.0% Opex): illustrates why D10 (25.7% breakeven APR) turns unprofitable.",
+        "tier_results": [
+          {
+            "tier": "D1 (Lowest Risk)",
+            "amt_credit": 761700.0,
+            "est_term_months": 24,
+            "base_pd_pct": 1.51,
+            "effective_pd_pct": 1.51,
+            "breakeven_apr_pct": 11.73,
+            "offered_apr_pct": 24.0,
+            "take_up_pct": 100.0,
+            "expected_loss": 4855.0,
+            "expected_net_profit": 96422.85,
+            "funded_expected_profit": 96422.85
+          },
+          {
+            "tier": "D10 (Highest Risk)",
+            "amt_credit": 518700.0,
+            "est_term_months": 24,
+            "base_pd_pct": 25.8,
+            "effective_pd_pct": 25.8,
+            "breakeven_apr_pct": 25.74,
+            "offered_apr_pct": 24.0,
+            "take_up_pct": 100.0,
+            "expected_loss": 56329.0,
+            "expected_net_profit": -7834.87,
+            "funded_expected_profit": -7834.87
+          }
+        ]
+      }
+    ]
+  },
+  "sql_warehouse": {
+    "script_count": 10,
+    "scripts": [
+      {
+        "file": "sql/01_staging.sql",
+        "stage": "Staging",
+        "outputs": "stg_loans, stg_installments",
+        "lines": 61,
+        "description": "Cleans approved closed-end loans, computes implied APR and pricing tiers, and aggregates installment payment logs."
+      },
+      {
+        "file": "sql/02_loan_tape.sql",
+        "stage": "Warehouse Core",
+        "outputs": "mart_loan_tape",
+        "lines": 187,
+        "description": "Constructs 9.59M borrower-MOB monthly snapshots across 896,019 loans with DPD buckets, absorbing 90+ default flags, and French-amortization EAD."
+      },
+      {
+        "file": "sql/03_risk_marts.sql",
+        "stage": "Risk Marts",
+        "outputs": "mart_vintage, mart_roll_rates",
+        "lines": 114,
+        "description": "Builds right-censored vintage curves (MOB 0-36) and attrition-aware monthly Markov roll-rate transition matrices."
+      },
+      {
+        "file": "sql/04_scoring_features.sql",
+        "stage": "Feature Store",
+        "outputs": "mart_scoring_dataset",
+        "lines": 64,
+        "description": "Joins 278,220 cash loan applications with prior loan-tape behavioral features for monotonic WoE scorecard training."
+      },
+      {
+        "file": "sql/05_empirical_lgd_ead.sql",
+        "stage": "Calibration",
+        "outputs": "Query (EAD / LGD)",
+        "lines": 20,
+        "description": "Estimates empirical EAD factor and post-default recovery LGD from defaulted cash loans in mart_loan_tape."
+      },
+      {
+        "file": "sql/06_decile_economics_summary.sql",
+        "stage": "Analytics",
+        "outputs": "Query (Decile Econ)",
+        "lines": 14,
+        "description": "Aggregates out-of-sample test-split borrowers, scores, PD, loan size, expected loss, breakeven APR, and net profit by risk decile."
+      },
+      {
+        "file": "sql/07_scorecard_decile_calibration.sql",
+        "stage": "Validation",
+        "outputs": "Query (Calibration)",
+        "lines": 11,
+        "description": "Compares predicted PD against realized default rates and score ranges across D1-D10 on the holdout test split."
+      },
+      {
+        "file": "sql/08_load_portfolio_economics.sql",
+        "stage": "Serving",
+        "outputs": "Query (Simulator)",
+        "lines": 18,
+        "description": "Loads scored borrower-level unit economics from mart_portfolio_economics for interactive policy simulation."
+      },
+      {
+        "file": "sql/09_dashboard_vintage.sql",
+        "stage": "Serving",
+        "outputs": "Query (Dashboard)",
+        "lines": 13,
+        "description": "Fetches cohort, product, pricing tier, and MOB metrics from mart_vintage for vintage curve charts."
+      },
+      {
+        "file": "sql/10_dashboard_roll_rates.sql",
+        "stage": "Serving",
+        "outputs": "Query (Dashboard)",
+        "lines": 8,
+        "description": "Fetches product and pricing-tier transition counts from mart_roll_rates for Markov heatmaps."
+      }
+    ]
+  }
+}

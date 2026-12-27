@@ -2,6 +2,10 @@
 
 An end-to-end consumer credit risk warehouse, monotonic WoE logistic scorecard, and risk-based pricing simulator built on the Home Credit dataset.
 
+> **Interactive Overview:** [https://totopalacios.github.io/credit-vintage-risk-engine/](https://totopalacios.github.io/credit-vintage-risk-engine/)
+>
+> Inspect the verified Home Credit warehouse (`9.59M` monthly snapshots across `896,019` closed-end loans) directly in your browser without cloning or downloading Kaggle CSVs: explore right-censored vintage curves by APR tier, toggle between the 8-state attrition-aware Cash Loans roll-rate matrix and the 8.69M-transition full portfolio matrix, review out-of-sample scorecard calibration (`55,644` holdout borrowers), stress-test Flat vs. Risk-Based Pricing unit economics live, and audit all 10 SQL scripts and 6 pytest invariants. Data is exported reproducibly via `scripts/export_showcase_data.py`.
+
 Most portfolio credit models stop at predicting whether a borrower defaults. In real lending, profitability depends on timing and unit economics: when a loan goes bad, how much principal is still unpaid at that moment, and whether the interest rate covers expected losses, funding costs, and operating expenses. This project connects the entire workflow, from raw installment logs in SQL to an interactive policy simulator.
 
 ## What It Does
@@ -55,9 +59,20 @@ Real-time portfolio approval rate, expected loss, net profit, and decile-level b
 
 ```text
 credit-vintage-risk-engine/
+├── .github/workflows/
+│   └── pages.yml                 # GitHub Actions workflow deploying docs/ to GitHub Pages
 ├── app.py                        # Streamlit interactive risk & pricing dashboard
 ├── pyproject.toml                # Package configuration and editable install metadata
 ├── requirements.txt              # Direct Python dependencies
+├── docs/                         # Static GitHub Pages showcase (zero-backend, precomputed JSON)
+│   ├── index.html
+│   ├── styles.css
+│   ├── app.js
+│   ├── assets/                   # Copied dashboard captures for self-contained Pages deployment
+│   └── data/showcase_snapshot.json
+├── scripts/
+│   ├── export_showcase_data.py   # Reproducible showcase snapshot exporter (DuckDB or repo artifacts)
+│   └── validate_showcase_snapshot.py # Schema and invariant validator for showcase_snapshot.json
 ├── assets/
 │   ├── 01-credit-vintage-roll-rate-analysis.png
 │   ├── 02-credit-scorecard-calibration.png
@@ -68,7 +83,8 @@ credit-vintage-risk-engine/
 │   ├── 01_staging.sql            # Clean loans, installment logs, and implied APRs
 │   ├── 02_loan_tape.sql          # Monthly loan tape (9.59M borrower-MOB snapshots)
 │   ├── 03_risk_marts.sql         # Right-censored vintage curves and roll-rate matrices
-│   └── 04_scoring_features.sql   # Origination + behavioral feature table for scoring
+│   ├── 04_scoring_features.sql   # Origination + behavioral feature table for scoring
+│   └── 05_..10_*.sql             # Calibration, decile economics, and dashboard serving queries
 ├── src/
 │   ├── __init__.py
 │   ├── config.py                 # Centralized financial and modeling parameters
