@@ -2,6 +2,7 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DB_PATH = PROJECT_ROOT / "data/processed/credit_risk.duckdb"
+SCORECARD_ARTIFACT_PATH = PROJECT_ROOT / "data/processed/scorecard_artifact.json"
 RAW_DIR = PROJECT_ROOT / "data/raw"
 
 # default unit economics & pricing assumptions

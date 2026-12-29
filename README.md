@@ -17,7 +17,13 @@ Most portfolio credit models stop at predicting whether a borrower defaults. In 
    Trains an explainable Logistic Regression scorecard on `278,220` cash loan applications using monotonic Weight of Evidence (WoE) binning, Information Value (IV) filtering (`IV >= 0.02`), multicollinearity pruning (`VIF <= 5.0`), and sign-reversal checks. Converts calibrated default probabilities into an additive banking points table and standard credit score scale.
 
 3. **Expected Loss & Policy Simulator (`src/economics.py`, `src/risk_metrics.py`, `src/simulator.py`, `app.py`)**
-   Estimates empirical Exposure at Default (EAD) using French amortization present value and Loss Given Default (LGD) from pre- vs. post-default installment cash flows. Computes survival-adjusted expected interest income, exact breakeven APR, and risk-based pricing with APR caps, take-up elasticity, and adverse selection.
+   Estimates empirical Exposure at Default (EAD) using French amortization present value and Loss Given Default (LGD) from pre- vs. post-default installment cash flows. Computes survival-adjusted expected interest income, exact breakeven APR, credit-limit haircuts for borderline scores, and risk-based pricing with APR caps, take-up elasticity, and adverse selection.
+
+4. **Model Validation, IFRS 9 Staging & Stress Testing (`src/validation.py`, `src/stress_testing.py`, `docs/MODEL_CARD.md`)**
+   Benchmarks the monotonic WoE Champion against a `HistGradientBoostingClassifier` Challenger using matched-approval 2x2 Swap-Set analysis, PSI/CSI drift checks, and bootstrapped 95% CIs. Projects 12-month (Stage 1) and lifetime (Stage 2) IFRS 9 PDs via Markov $P^T$ matrix powers and runs Base, Adverse, and Severely Adverse macro shocks, documented in an SR 11-7 style [Model Card](docs/MODEL_CARD.md).
+
+5. **Real-Time Underwriting API (`src/api.py`, `Dockerfile`)**
+   Serializes the fitted WoE binning spec and logistic weights to plain JSON (`data/processed/scorecard_artifact.json`) and serves `POST /v1/underwrite` via FastAPI, returning PD, credit score, approval/haircut decision, offered APR, expected net profit, and top adverse-action reason codes.
 
 ## Key Findings
 
@@ -60,11 +66,14 @@ Real-time portfolio approval rate, expected loss, net profit, and decile-level b
 ```text
 credit-vintage-risk-engine/
 ├── .github/workflows/
+│   ├── ci.yml                    # GitHub Actions CI running ruff, pytest (synthetic warehouse), and snapshot checks
 │   └── pages.yml                 # GitHub Actions workflow deploying docs/ to GitHub Pages
+├── Dockerfile                    # Container image serving the FastAPI underwriting endpoint
 ├── app.py                        # Streamlit interactive risk & pricing dashboard
 ├── pyproject.toml                # Package configuration and editable install metadata
 ├── requirements.txt              # Direct Python dependencies
-├── docs/                         # Static GitHub Pages showcase (zero-backend, precomputed JSON)
+├── docs/                         # Static GitHub Pages showcase + SR 11-7 governance docs
+│   ├── MODEL_CARD.md             # SR 11-7 model card, leakage audit, and monitoring triggers
 │   ├── index.html
 │   ├── styles.css
 │   ├── app.js
@@ -90,17 +99,20 @@ credit-vintage-risk-engine/
 │   ├── config.py                 # Centralized financial and modeling parameters
 │   ├── db.py                     # DuckDB connection, CSV ingestion, and SQL runner
 │   ├── economics.py              # Single source of truth for unit economics & breakeven APR
-│   ├── scorecard.py              # Train/test split, monotonic WoE/IV binning, and PD scorecard
+│   ├── scorecard.py              # Monotonic WoE scorecard, JSON artifact export, and reason codes
 │   ├── risk_metrics.py           # Empirical EAD/LGD, Expected Loss, and decile economics
-│   ├── simulator.py              # Policy simulation, RBP elasticity, and cutoff solver
+│   ├── simulator.py              # Policy simulation, limit haircuts, RBP elasticity, and cutoff solver
+│   ├── validation.py             # PSI/CSI drift, bootstrapped CIs, HGB challenger, and Swap-Set
+│   ├── stress_testing.py         # IFRS 9 Markov P^T staging and CCAR-style macro stress tests
+│   ├── api.py                    # FastAPI real-time /v1/underwrite endpoint
 │   └── run_pipeline.py           # Single-command end-to-end pipeline entrypoint
 ├── tests/
-│   └── test_credit_risk.py       # Automated financial, statistical, and SQL mart invariants
+│   └── test_credit_risk.py       # Financial, statistical, API, and synthetic end-to-end SQL invariants
 ├── notebooks/
 │   └── 01_eda_validation.ipynb   # Exploratory analysis and data sanity checks
 └── data/
     ├── raw/                      # Home Credit CSV files (gitignored)
-    └── processed/                # Generated DuckDB warehouse (gitignored)
+    └── processed/                # Generated DuckDB warehouse & JSON scorecard artifact (gitignored)
 ```
 
 ## Setup & How to Run
@@ -119,10 +131,10 @@ credit-vintage-risk-engine/
 2. **Install dependencies and package:**
    ```bash
    pip install -r requirements.txt
-   pip install -e ".[dev]"
+   pip install -e ".[dev,api]"
    ```
 
-3. **Download the dataset:**
+3. **Download the dataset (optional for tests, required for full 9.59M-row rebuild):**
    Download the [Home Credit Default Risk](https://www.kaggle.com/c/home-credit-default-risk/data) files (`application_train.csv`, `previous_application.csv`, `installments_payments.csv`, and `POS_CASH_balance.csv`) and place them in `data/raw/`.
 
 4. **Run the full pipeline:**
@@ -131,12 +143,14 @@ credit-vintage-risk-engine/
    ```
    *(Pass `--rebuild` to force a full reload from the raw CSV files.)*
 
-5. **Run automated tests:**
+5. **Run automated tests (works without Kaggle CSVs via synthetic warehouse fixture):**
    ```bash
    pytest -v
    ```
 
-6. **Launch the dashboard:**
+6. **Launch the dashboard or underwriting API:**
    ```bash
    streamlit run app.py
+   # or serve real-time underwriting decisions:
+   uvicorn src.api:app --reload
    ```

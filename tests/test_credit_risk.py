@@ -3,8 +3,10 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
+from fastapi.testclient import TestClient
 
 from src import db
+from src.api import create_app
 from src.config import DB_PATH
 from src.db import get_connection, run_sql_file
 from src.economics import compute_unit_economics
@@ -14,7 +16,9 @@ from src.scorecard import (
     evaluate_scorecard_metrics,
     fit_sign_constrained_logistic,
     fit_woe_binning,
+    load_scorecard_artifact,
     run_scorecard_pipeline,
+    score_applicant,
 )
 from src.simulator import load_portfolio_economics, simulate_policy
 from src.stress_testing import (
@@ -285,7 +289,8 @@ def test_synthetic_end_to_end_pipeline_and_sql_invariants(tmp_path: Path, monkey
         run_sql_file(SQL_DIR / sql_name)
 
     _assert_sql_mart_invariants()
-    run_scorecard_pipeline()
+    artifact_path = tmp_path / "scorecard_artifact.json"
+    run_scorecard_pipeline(artifact_path=artifact_path)
     build_portfolio_economics()
 
     df_test = load_portfolio_economics(split="test")
@@ -296,12 +301,51 @@ def test_synthetic_end_to_end_pipeline_and_sql_invariants(tmp_path: Path, monkey
     # verify P1 challenger, swap-set, psi, ifrs9 markov staging, and macro stress test on synthetic warehouse
     with get_connection(read_only=True) as conn:
         scoring_df = conn.execute("SELECT * FROM mart_scoring_dataset").df()
-        scored_df = conn.execute("SELECT sk_id_curr, split, pd_hat FROM mart_scored_borrowers").df()
+        scored_df = conn.execute("SELECT sk_id_curr, split, pd_hat, credit_score FROM mart_scored_borrowers").df()
         roll_df = conn.execute("SELECT * FROM mart_roll_rates").df()
 
     merged = scoring_df.merge(scored_df, on="sk_id_curr")
     tr_df = merged[merged["split"] == "train"]
     te_df = merged[merged["split"] == "test"].copy()
+
+    # verify P2 json artifact parity with batch predictions and fastapi /v1/underwrite
+    artifact = load_scorecard_artifact(artifact_path)
+    sample_row = te_df.iloc[0].to_dict()
+    live = score_applicant(sample_row, artifact, top_n_reasons=3)
+    assert live["pd_hat"] == pytest.approx(float(sample_row["pd_hat"]), abs=1e-5)
+    assert live["credit_score"] == int(sample_row["credit_score"])
+    assert len(live["reason_codes"]) >= 1
+
+    client = TestClient(create_app(artifact_path=artifact_path))
+    health = client.get("/health")
+    assert health.status_code == 200
+    assert health.json() == {"status": "ok", "model_loaded": True}
+
+    features_payload = {k: (None if pd.isna(v) else v) for k, v in sample_row.items() if k in artifact["selected_features"]}
+    res_ok = client.post(
+        "/v1/underwrite",
+        json={
+            "amt_credit": 100_000.0,
+            "est_term_months": 24,
+            "features": features_payload,
+            "min_score_cutoff": 300,
+            "haircut_upper_score": 900,
+            "limit_haircut_factor": 0.6,
+        },
+    )
+    assert res_ok.status_code == 200
+    body = res_ok.json()
+    assert body["decision"] == "APPROVED_WITH_HAIRCUT"
+    assert body["approved_credit_limit"] == pytest.approx(60_000.0)
+    assert len(body["reason_codes"]) >= 1
+
+    res_declined = client.post(
+        "/v1/underwrite",
+        json={"amt_credit": 100_000.0, "features": features_payload, "min_score_cutoff": 900},
+    )
+    assert res_declined.status_code == 200
+    assert res_declined.json()["decision"] == "DECLINED"
+    assert res_declined.json()["approved_credit_limit"] == 0.0
 
     chal_pd, chal_metrics = train_challenger_hgb(tr_df, te_df)
     assert 0.0 <= chal_metrics["roc_auc"] <= 1.0
@@ -315,6 +359,20 @@ def test_synthetic_end_to_end_pipeline_and_sql_invariants(tmp_path: Path, monkey
     stress = run_macro_stress_test(df_test, min_score_cutoff=500)
     assert list(stress["scenario"]) == ["Base", "Adverse", "Severely Adverse"]
     assert stress["expected_loss_m"].is_monotonic_increasing
+
+
+def test_credit_limit_haircut_reduces_volume_and_el() -> None:
+    df = _sample_portfolio()
+    _, base_kpis = simulate_policy(df, min_score_cutoff=500)
+    _, hc_kpis = simulate_policy(
+        df,
+        min_score_cutoff=500,
+        haircut_score_band=(500, 600),
+        limit_haircut_factor=0.5,
+    )
+    assert hc_kpis["approved_loans"] == base_kpis["approved_loans"]
+    assert hc_kpis["approved_volume"] < base_kpis["approved_volume"]
+    assert hc_kpis["expected_loss"] < base_kpis["expected_loss"]
 
 
 def test_psi_and_csi_detect_distribution_shift() -> None:

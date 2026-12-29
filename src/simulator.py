@@ -54,9 +54,22 @@ def simulate_policy(
     max_apr_cap: float = DEFAULT_MAX_APR_CAP,
     price_elasticity: float = DEFAULT_PRICE_ELASTICITY,
     adverse_selection_factor: float = DEFAULT_ADVERSE_SELECTION_FACTOR,
+    haircut_score_band: tuple[int, int] | None = None,
+    limit_haircut_factor: float = 1.0,
 ) -> tuple[pd.DataFrame, dict]:
-    # simulate underwriting approval cutoff and pricing strategy on borrower portfolio
-    sim = compute_breakeven_pricing(df, cost_of_funds=cost_of_funds, opex_rate=opex_rate)
+    # simulate underwriting approval cutoff, optional limit haircut, and pricing strategy
+    if not 0.0 < limit_haircut_factor <= 1.0:
+        raise ValueError("limit_haircut_factor must be in (0, 1]")
+
+    work = df.copy()
+    if haircut_score_band is not None and limit_haircut_factor < 1.0:
+        low_s, high_s = haircut_score_band
+        hc_mask = (work["credit_score"] >= low_s) & (work["credit_score"] < high_s)
+        work.loc[hc_mask, "amt_credit"] = work.loc[hc_mask, "amt_credit"] * limit_haircut_factor
+        work.loc[hc_mask, "ead"] = work.loc[hc_mask, "ead"] * limit_haircut_factor
+        work.loc[hc_mask, "expected_loss"] = work.loc[hc_mask, "expected_loss"] * limit_haircut_factor
+
+    sim = compute_breakeven_pricing(work, cost_of_funds=cost_of_funds, opex_rate=opex_rate)
     sim["approved"] = sim["credit_score"] >= min_score_cutoff
 
     if pricing_mode == "Flat Market APR":

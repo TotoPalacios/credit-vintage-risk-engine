@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import numpy as np
@@ -6,7 +7,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import brier_score_loss, roc_auc_score
 from sklearn.model_selection import train_test_split
 
-from src.config import DEFAULT_MIN_IV
+from src.config import DEFAULT_MIN_IV, SCORECARD_ARTIFACT_PATH
 from src.db import get_connection
 
 SQL_DIR = Path(__file__).resolve().parent.parent / "sql"
@@ -293,7 +294,112 @@ def fit_sign_constrained_logistic(
     raise ValueError("All features were dropped during sign-reversal pruning.")
 
 
-def run_scorecard_pipeline() -> None:
+def save_scorecard_artifact(
+    path: Path,
+    spec: dict,
+    selected_features: list[str],
+    intercept: float,
+    coefs: np.ndarray,
+    base_score: float = 600.0,
+    pdo: float = 20.0,
+    base_odds: float = 20.0,
+) -> Path:
+    # serialize binning rules and linear weights as plain json (no pickle code-execution risk)
+    features_payload = {}
+    for feat, coef in zip(selected_features, coefs):
+        cfg = spec[feat]
+        edges = None
+        if cfg["edges"] is not None:
+            edges = [None if not np.isfinite(e) else float(e) for e in cfg["edges"]]
+        features_payload[feat] = {
+            "bin_type": cfg["bin_type"],
+            "edges": edges,
+            "woe_map": {str(k): float(v) for k, v in cfg["woe_map"].items()},
+            "coef": float(coef),
+        }
+
+    artifact = {
+        "schema_version": 1,
+        "selected_features": list(selected_features),
+        "intercept": float(intercept),
+        "base_score": float(base_score),
+        "pdo": float(pdo),
+        "base_odds": float(base_odds),
+        "features": features_payload,
+    }
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(artifact, indent=2), encoding="utf-8")
+    return path
+
+
+def load_scorecard_artifact(path: Path) -> dict:
+    artifact = json.loads(Path(path).read_text(encoding="utf-8"))
+    for cfg in artifact["features"].values():
+        if cfg["edges"] is not None:
+            restored = []
+            for idx, edge in enumerate(cfg["edges"]):
+                if edge is None:
+                    restored.append(-np.inf if idx == 0 else np.inf)
+                else:
+                    restored.append(float(edge))
+            cfg["edges"] = np.array(restored, dtype=float)
+    return artifact
+
+
+def score_applicant(applicant: dict, artifact: dict, top_n_reasons: int = 3) -> dict:
+    # score one applicant from a json artifact and rank adverse-action reason codes by points lost vs best bin
+    factor = float(artifact["pdo"]) / np.log(2.0)
+    logit = float(artifact["intercept"])
+    contributions = []
+
+    for feat in artifact["selected_features"]:
+        cfg = artifact["features"][feat]
+        raw_val = applicant.get(feat)
+        is_missing = raw_val is None or (isinstance(raw_val, float) and np.isnan(raw_val))
+
+        if is_missing:
+            bin_label = "Missing"
+        elif cfg["bin_type"] == "numeric_cut":
+            bin_label = str(pd.cut(pd.Series([float(raw_val)]), bins=cfg["edges"]).iloc[0])
+            if bin_label == "nan":
+                bin_label = "Missing"
+        else:
+            bin_label = str(raw_val)
+
+        woe = float(cfg["woe_map"].get(bin_label, 0.0))
+        coef = float(cfg["coef"])
+        logit += coef * woe
+
+        pts = -factor * coef * woe
+        best_pts = max(-factor * coef * float(w) for w in cfg["woe_map"].values())
+        contributions.append(
+            {
+                "feature": feat,
+                "bin": bin_label,
+                "points": round(float(pts), 2),
+                "points_lost_vs_best": round(float(max(0.0, best_pts - pts)), 2),
+            }
+        )
+
+    pd_hat = float(1.0 / (1.0 + np.exp(-np.clip(logit, -30.0, 30.0))))
+    credit_score = int(
+        pd_to_score(
+            np.array([pd_hat]),
+            base_score=float(artifact["base_score"]),
+            pdo=float(artifact["pdo"]),
+            base_odds=float(artifact["base_odds"]),
+        )[0]
+    )
+    reasons = sorted(contributions, key=lambda r: r["points_lost_vs_best"], reverse=True)[:top_n_reasons]
+    return {
+        "pd_hat": round(pd_hat, 6),
+        "credit_score": credit_score,
+        "reason_codes": reasons,
+    }
+
+
+def run_scorecard_pipeline(artifact_path: Path | None = None) -> None:
     with get_connection(read_only=True) as conn:
         df = conn.execute("SELECT * FROM mart_scoring_dataset").df()
 
@@ -390,6 +496,15 @@ def run_scorecard_pipeline() -> None:
         "risk_decile",
     ]
     scored_df = df[out_cols].copy()
+
+    saved_path = save_scorecard_artifact(
+        path=artifact_path or SCORECARD_ARTIFACT_PATH,
+        spec=spec,
+        selected_features=selected_features,
+        intercept=float(model.intercept_[0]),
+        coefs=model.coef_[0],
+    )
+    print(f"Saved JSON scorecard artifact to {saved_path}")
 
     with get_connection() as conn:
         conn.register("scored_df_view", scored_df)
