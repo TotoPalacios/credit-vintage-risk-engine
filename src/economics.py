@@ -14,6 +14,7 @@ def compute_unit_economics(
     cost_of_funds: float = DEFAULT_COST_OF_FUNDS,
     opex_rate: float = DEFAULT_OPEX_RATE,
     default_interest_survival_share: float = DEFAULT_INTEREST_SURVIVAL_SHARE,
+    pd_col: str = "pd_hat",
 ) -> pd.DataFrame:
     # single source of truth for interest survival, breakeven apr, and expected net profit
     if not 0.0 <= default_interest_survival_share <= 1.0:
@@ -22,7 +23,7 @@ def compute_unit_economics(
     out = df.copy()
     term_years = out["est_term_months"] / 12.0
     avg_bal_factor = (out["est_term_months"] + 1.0) / (2.0 * out["est_term_months"])
-    interest_survival_factor = 1.0 - out["pd_hat"] * (1.0 - default_interest_survival_share)
+    interest_survival_factor = 1.0 - out[pd_col] * (1.0 - default_interest_survival_share)
 
     annual_el_rate = (out["expected_loss"] / out["amt_credit"]) / (term_years * avg_bal_factor)
     breakeven_apr = (annual_el_rate + cost_of_funds + opex_rate) / interest_survival_factor

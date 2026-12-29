@@ -1,4 +1,5 @@
 from pathlib import Path
+
 import duckdb
 
 from src.config import DB_PATH, RAW_DIR

@@ -642,14 +642,13 @@ def build_live_duckdb_snapshot() -> dict[str, Any]:
     if str(REPO_ROOT) not in sys.path:
         sys.path.insert(0, str(REPO_ROOT))
 
-    import pandas as pd  # noqa: PLC0415
-    from src.db import get_connection  # noqa: PLC0415
-    from src.scorecard import evaluate_scorecard_metrics  # noqa: PLC0415
-    from src.simulator import (  # noqa: PLC0415
+    from src.db import get_connection
+    from src.scorecard import evaluate_scorecard_metrics
+    from src.simulator import (
         find_optimal_cutoff,
         load_portfolio_economics,
-        summarize_deciles,
         simulate_policy,
+        summarize_deciles,
     )
 
     snapshot = build_repo_artifact_snapshot()
@@ -660,7 +659,7 @@ def build_live_duckdb_snapshot() -> dict[str, Any]:
         df_test["target"].to_numpy(),
         df_test["pd_hat"].to_numpy(),
     )
-    snapshot["scorecard"]["holdout_borrowers"] = int(len(df_test))
+    snapshot["scorecard"]["holdout_borrowers"] = len(df_test)
     snapshot["scorecard"]["metrics_dashboard_capture"] = {
         "source": "data/processed/credit_risk.duckdb (live evaluate_scorecard_metrics)",
         "roc_auc": round(float(sc_metrics["roc_auc"]), 4),

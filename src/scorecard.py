@@ -1,10 +1,4 @@
 from pathlib import Path
-import sys
-
-# ensure project root is importable when running file directly via vs code play button
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-if str(PROJECT_ROOT) not in sys.path:
-    sys.path.insert(0, str(PROJECT_ROOT))
 
 import numpy as np
 import pandas as pd
@@ -137,7 +131,7 @@ def fit_woe_binning(
             {
                 "feature": col,
                 "iv": round(iv_value, 4),
-                "bins": int(len(stats)),
+                "bins": len(stats),
                 "monotonic": is_monotonic,
                 "selected": is_selected,
                 "min_iv": float(min_iv),
@@ -277,6 +271,28 @@ def build_scorecard_points_table(
     return pd.DataFrame(rows)
 
 
+def fit_sign_constrained_logistic(
+    X_train_woe: pd.DataFrame,
+    y_train: pd.Series,
+    features: list[str],
+) -> tuple[LogisticRegression, list[str]]:
+    # drop one positive-coef feature per step because removing a collinear feature often restores the others
+    selected = list(features)
+    while selected:
+        cols = [f"{f}_woe" for f in selected]
+        model = LogisticRegression(max_iter=1000)
+        model.fit(X_train_woe[cols], y_train)
+
+        positive = [(f, float(c)) for f, c in zip(selected, model.coef_[0]) if c >= 0]
+        if not positive:
+            return model, selected
+        worst_feat = max(positive, key=lambda item: item[1])[0]
+        print(f"Dropping sign-reversed feature (coef >= 0): {worst_feat}")
+        selected.remove(worst_feat)
+
+    raise ValueError("All features were dropped during sign-reversal pruning.")
+
+
 def run_scorecard_pipeline() -> None:
     with get_connection(read_only=True) as conn:
         df = conn.execute("SELECT * FROM mart_scoring_dataset").df()
@@ -306,17 +322,12 @@ def run_scorecard_pipeline() -> None:
     kept_woe_cols, vif_map = filter_multicollinear_features(X_train_woe_all, max_vif=5.0)
     selected_features = [c.removesuffix("_woe") for c in kept_woe_cols]
 
-    # fit logistic regression and drop any feature with positive sign reversal
-    while True:
-        X_train_woe = transform_woe(df_train, spec, features=selected_features)
-        model = LogisticRegression(max_iter=1000)
-        model.fit(X_train_woe, df_train["target"])
-
-        positive_feats = [f for f, coef in zip(selected_features, model.coef_[0]) if coef >= 0]
-        if not positive_feats:
-            break
-        print(f"Dropping sign-reversed features (coef >= 0): {positive_feats}")
-        selected_features = [f for f in selected_features if f not in positive_feats]
+    model, selected_features = fit_sign_constrained_logistic(
+        X_train_woe=X_train_woe_all,
+        y_train=df_train["target"],
+        features=selected_features,
+    )
+    X_train_woe = transform_woe(df_train, spec, features=selected_features)
 
     X_test_woe = transform_woe(df_test, spec, features=selected_features)
     X_all_woe = transform_woe(df, spec, features=selected_features)

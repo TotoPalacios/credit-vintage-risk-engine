@@ -107,9 +107,12 @@ credit-vintage-risk-engine/
 
 1. **Clone the repository and activate a virtual environment:**
    ```bash
-   git clone [https://github.com/TotoPalacios/credit-vintage-risk-engine.git](https://github.com/TotoPalacios/credit-vintage-risk-engine.git)
+   git clone https://github.com/TotoPalacios/credit-vintage-risk-engine.git
    cd credit-vintage-risk-engine
    python -m venv .venv
+   # Linux/macOS:
+   source .venv/bin/activate
+   # Windows:
    .venv\Scripts\activate
    ```
 

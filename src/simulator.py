@@ -1,10 +1,4 @@
 from pathlib import Path
-import sys
-
-# ensure project root is importable when running file directly via vs code play button
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-if str(PROJECT_ROOT) not in sys.path:
-    sys.path.insert(0, str(PROJECT_ROOT))
 
 import numpy as np
 import pandas as pd
@@ -80,10 +74,10 @@ def simulate_policy(
         1.0,
     )
 
+    # shortcut: sim_breakeven_apr uses base pd_hat before adverse selection feedback, upgrade to fixed-point solver when calibrating real offer curves
     sim["offered_apr"] = offered_apr
     sim["take_up_prob"] = take_up_prob
     sim["effective_pd"] = effective_pd
-    sim["pd_hat"] = effective_pd
     sim["expected_loss"] = sim["effective_pd"] * sim["lgd"] * sim["ead"]
 
     sim = compute_unit_economics(
@@ -91,6 +85,7 @@ def simulate_policy(
         offered_apr=offered_apr,
         cost_of_funds=cost_of_funds,
         opex_rate=opex_rate,
+        pd_col="effective_pd",
     )
     sim["sim_net_profit"] = sim["expected_net_profit"]
     sim["funded_weight"] = np.where(sim["approved"], sim["take_up_prob"], 0.0)

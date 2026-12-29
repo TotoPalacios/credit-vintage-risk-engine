@@ -1,14 +1,11 @@
 import argparse
-from pathlib import Path
 import sys
 import time
+from pathlib import Path
 
-# Anchor project root so relative paths work from any working directory
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-if str(PROJECT_ROOT) not in sys.path:
-    sys.path.insert(0, str(PROJECT_ROOT))
 
-import src.db as db
+from src import db
 from src.risk_metrics import build_portfolio_economics
 from src.scorecard import run_scorecard_pipeline
 from src.simulator import load_portfolio_economics, simulate_policy
@@ -134,7 +131,7 @@ def run_full_pipeline(rebuild: bool = False) -> None:
         stage_train_scorecard()
         stage_compute_economics()
         stage_verify_dashboard_readiness()
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         print(f"\nPIPELINE FAILED: {exc}", file=sys.stderr)
         sys.exit(1)
 
